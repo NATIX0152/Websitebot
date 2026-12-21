@@ -169,6 +169,16 @@ Depuis la page **💬 Messages privés**, tu parles aux membres **en message pri
 - Les rôles qui avaient déjà un accès précis au salon et les administrateurs le voient toujours.
 - Il faut la permission **Gérer les salons**. Sur le site : onglet 🔨 Modération → **Salons cachés**.
 
+## Verrouillage automatique (/lockauto)
+
+Un deuxième `/lock`, qui se déclenche tout seul quand une personne choisie écrit.
+- **`/lockauto activer membre:@X role:@Y salon:#…`** : choisis un membre, un rôle, ou les deux. Le salon est par défaut celui où tu tapes la commande.
+- Dès que ce membre (ou quelqu'un qui a ce rôle) écrit dans le salon, le bot **verrouille le salon tout de suite**, comme `/lock`.
+- Si d'autres ont réussi à écrire juste après lui, leurs messages sont **supprimés** : le dernier message du salon est celui de la personne choisie. Le bot n'écrit rien dans le salon, tout va dans les logs.
+- `/lockauto annuler` annule, `/lockauto liste` montre ceux qui attendent, `/unlock` déverrouille ensuite.
+- Le verrouillage reste en attente même si le bot redémarre (sur Render gratuit, seulement si les données ne sont pas effacées).
+- Il faut la permission **Gérer les salons**, et le bot a besoin de **Gérer les salons** et **Gérer les messages**. Sur le site : onglet 🔨 Modération → **🎯 Lock auto**.
+
 ## Recréer un salon (/renew)
 
 - **`/renew`** supprime un salon puis le recrée **à l'identique** : même nom, même catégorie, même place, mêmes permissions, même sujet et même mode lent. **Tous les messages sont effacés.**
@@ -220,7 +230,7 @@ panel/storage.js         fichiers du panneau : connexions, historique, statistiq
 panel/backup.js          création et restauration des sauvegardes
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

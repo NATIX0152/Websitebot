@@ -1466,6 +1466,8 @@ function tabModeration(g) {
         h("button", { class: "btn", onclick: () => commandDialog(g, { name: "clear", title: "Supprimer des messages", desc: "Les messages sont supprimés dans le salon choisi en bas." }) }, "🧹 Supprimer des messages"),
         h("button", { class: "btn", onclick: () => commandDialog(g, { name: "lock", title: "Verrouiller un salon" }) }, "🔒 Verrouiller un salon"),
         h("button", { class: "btn", onclick: () => commandDialog(g, { name: "unlock", title: "Déverrouiller un salon" }) }, "🔓 Déverrouiller un salon"),
+        h("button", { class: "btn", onclick: () => commandDialog(g, { name: "lockauto", sub: "activer", title: "Verrouillage automatique", desc: "Le salon se verrouille dès que ce membre (ou quelqu'un avec ce rôle) y écrit. Les messages des autres envoyés juste après sont supprimés : son message reste le dernier. Choisis le salon dans l'option « salon » (sinon celui du bas)." }) }, "🎯 Lock auto"),
+        h("button", { class: "btn", onclick: () => commandDialog(g, { name: "lockauto", sub: "liste", title: "Verrouillages automatiques en attente" }) }, "📋 Lock auto en attente"),
         h("button", { class: "btn", onclick: () => commandDialog(g, { name: "roleall", title: "Donner un rôle à tout le monde" }) }, "👥 Rôle pour tous"),
         h("button", { class: "btn", onclick: () => commandDialog(g, { name: "renew", preset: { confirmer: true }, danger: true, confirmLabel: "♻️ Recréer le salon", title: "Recréer un salon à l'identique", desc: "Le salon est supprimé puis recréé avec le même nom, la même catégorie et les mêmes permissions. Tous ses messages sont perdus. Choisis le salon dans l'option « salon » (sinon c'est celui du bas)." }) }, "♻️ Recréer un salon")));
 

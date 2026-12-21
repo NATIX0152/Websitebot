@@ -191,8 +191,10 @@ function createRunner({ client, commands, ui, PermissionFlagsBits }) {
   }
 
   async function run({ guild, channel, name, group, sub, options }) {
-    const def = commands.definitions.find((d) => d.name === name);
-    if (!def) throw new CommandError("Commande inconnue");
+    const found = commands.definitions.find((d) => d.name === name);
+    if (!found) throw new CommandError("Commande inconnue");
+    // Les commandes des extensions sont des SlashCommandBuilder : on lit leur forme JSON (types des sous-commandes)
+    const def = typeof found.toJSON === "function" ? found.toJSON() : found;
     const optionDefs = resolveDefinition(def, group, sub);
     const values = await resolveOptions(guild, client, optionDefs, options);
     const member = await executorOf(guild);
