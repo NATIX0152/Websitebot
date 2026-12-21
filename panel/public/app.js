@@ -1662,7 +1662,42 @@ function tabCommunity(g) {
                 h("div", { class: "muted small" }, `Ticket n°${r.number} · #${r.channelName}${r.claimedByName ? ` · pris par ${r.claimedByName}` : ""} · ${fmtDate(r.at, true)}`)))))
           : null);
     }).catch(() => avisCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard));
+    const soutienCard = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+    const renderSoutien = (s) => {
+      if (!s.available) return soutienCard.remove();
+      const roleSel = h("select", {}, h("option", { value: "" }, "Automatique (rôle « Soutien »)"), g.roles.filter((r) => !r.managed).map((r) => h("option", { value: r.id, selected: r.id === s.roleId }, `@${r.name}`)));
+      const texts = h("input", { value: s.texts.join(", "), maxlength: 300, placeholder: "/akira" });
+      const problems = [];
+      if (!s.presenceIntent) problems.push(h("p", { class: "small warn-text" }, "⚠️ « PRESENCE INTENT » n'est pas activé : le bot ne voit pas les statuts. Portail Discord → ton application → Bot → Privileged Gateway Intents → active PRESENCE INTENT, enregistre, puis redémarre le bot (bouton Mettre hors ligne puis en ligne)."));
+      if (!s.roleId) problems.push(h("p", { class: "small warn-text" }, "⚠️ Aucun rôle trouvé : crée un rôle « Soutien » sur Discord ou choisis-en un ci-dessous."));
+      else if (s.roleEditable === false) problems.push(h("p", { class: "small warn-text" }, `⚠️ Le bot ne peut pas donner @${s.roleName} : place le rôle du bot au-dessus dans Paramètres du serveur → Rôles.`));
+      soutienCard.replaceChildren(
+        h("div", { class: "card-head" }, h("h2", {}, "💜 Rôle soutien"),
+          h("label", { class: "inline-toggle" }, h("span", { class: "muted small" }, "Activé"),
+            toggle(s.enabled, async (e) => {
+              const on = e.target.checked;
+              const r = await act(null, () => api(`/api/guilds/${g.id}/soutien`, { enabled: on }), on ? "Rôle soutien activé ✅" : "Rôle soutien désactivé").catch(() => null);
+              if (r) renderSoutien({ available: true, ...r }); else e.target.checked = !on;
+            }))),
+        h("p", { class: "muted" }, "Les membres qui mettent ce texte dans leur statut Discord reçoivent le rôle. S'ils l'enlèvent, le rôle est retiré. Les majuscules ne comptent pas (/akira = /Akira). Un membre hors ligne garde son rôle jusqu'à son retour."),
+        ...problems,
+        h("div", { class: "grid two" }, field("Rôle à donner", roleSel), field("Texte dans le statut", texts, "Plusieurs textes possibles, séparés par des virgules.")),
+        h("div", { class: "actions mt12" },
+          h("button", { class: "btn primary", onclick: async (e) => {
+            const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/soutien`, { roleId: roleSel.value, texts: texts.value }), "Enregistré ✅").catch(() => null);
+            if (r) renderSoutien({ available: true, ...r });
+          } }, "💾 Enregistrer"),
+          h("button", { class: "btn", onclick: async (e) => {
+            const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/soutien/verifier`, {}), null).catch(() => null);
+            if (r) { toast(`✅ ${r.checked} membre(s) en ligne vérifié(s) : ${r.added} rôle(s) donné(s), ${r.removed} retiré(s)`); renderSoutien({ available: true, ...r }); }
+          } }, "🔄 Vérifier maintenant")),
+        h("h3", { class: "mt14" }, `Soutiens (${s.supporters.length})`),
+        s.supporters.length
+          ? h("div", { class: "chips" }, s.supporters.map((m) => h("a", { class: "chip", href: `#/serveurs/${g.id}/membres/${m.id}` }, avatar(m.avatar, "avatar tiny"), m.name)))
+          : h("p", { class: "muted m0" }, "Personne pour l'instant."));
+    };
+    api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;

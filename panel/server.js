@@ -742,6 +742,33 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return { ok: true, hidden: list };
   }, { describe: ({ body, guild }) => `${chName(guild, body.channelId)} ${body.hidden ? "caché" : "rendu visible"}` });
 
+  /* ---------- Rôle soutien (/akira dans le statut) ---------- */
+  const soutienExt = () => {
+    const ext = (extensions || []).find((e) => e.soutien);
+    if (!ext) throw new HttpError(503, "Extension soutien absente du bot");
+    return ext.soutien;
+  };
+  route("GET", "/api/guilds/:id/soutien", ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = (extensions || []).find((e) => e.soutien);
+    return ext ? { available: true, ...ext.soutien.summary(g) } : { available: false };
+  });
+  route("POST", "/api/guilds/:id/soutien", ({ params, body }) => {
+    const g = getGuild(params.id);
+    if (body.roleId) snowflake(body.roleId, "Rôle");
+    try {
+      return soutienExt().set(g, body);
+    } catch (err) {
+      throw bad(err.message);
+    }
+  }, { describe: ({ body }) => ("enabled" in body ? `Rôle soutien ${body.enabled ? "activé" : "désactivé"}` : "Réglages du rôle soutien modifiés") });
+  route("POST", "/api/guilds/:id/soutien/verifier", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = soutienExt();
+    const r = await ext.scan(g);
+    return { ...r, ...ext.summary(g) };
+  }, { describe: ({ result }) => `Rôle soutien vérifié : ${result.added} donné(s), ${result.removed} retiré(s)` });
+
   /* ---------- Avis des tickets ---------- */
   const avisExt = () => (extensions || []).find((e) => e.avis);
   route("GET", "/api/guilds/:id/avis", async ({ params }) => {

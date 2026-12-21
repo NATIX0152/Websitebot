@@ -82269,8 +82269,10 @@ var client = new Client2({
     // rôles par réaction
     GatewayIntentBits.GuildInvites,
     // suivi des invitations
-    GatewayIntentBits.DirectMessages
+    GatewayIntentBits.DirectMessages,
     // messages privés (panneau web)
+    GatewayIntentBits.GuildPresences
+    // privilégié, facultatif : rôle soutien selon le statut (/akira)
   ],
   // Partials : réagir sur un message envoyé avant le dernier redémarrage
   partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User, Partials.Channel]
@@ -82311,6 +82313,22 @@ var extensions = [];
     return ext ? ext.handle(interaction) : handle(interaction);
   };
 })();
+// Connexion : si « PRESENCE INTENT » n'est pas activé sur le portail Discord, le bot démarre quand même
+// (sans le rôle soutien, qui a besoin de voir le statut des membres)
+var loginBot = async () => {
+  try {
+    return await client.login(TOKEN);
+  } catch (err) {
+    const { GatewayIntentBits: I, Status } = require_src();
+    if (!/disallowed intents/i.test(err?.message ?? "") || !client.options.intents.has(I.GuildPresences)) throw err;
+    console.warn("⚠️  « PRESENCE INTENT » n'est pas activé sur le portail Discord : le bot démarre sans le rôle soutien.\n   Pour l'activer : https://discord.com/developers/applications → ton application → Bot → Privileged Gateway Intents → PRESENCE INTENT, puis redémarre le bot.");
+    client.options.intents = client.options.intents.remove(I.GuildPresences);
+    client.ws._ws = null;
+    client.ws.destroyed = false;
+    client.ws.status = Status.Idle;
+    return client.login(TOKEN);
+  }
+};
 // ==== fin extensions ====
 // ==== Panneau web ====
 var panel = null;
@@ -82336,7 +82354,7 @@ var panel = null;
         for (const ext of extensions) ext.flush?.();
       },
       // Mettre le bot en ligne / hors ligne depuis le panneau
-      login: () => client.login(TOKEN),
+      login: () => loginBot(),
       shutdown: async () => {
         activity.flush();
         levels.flush();
@@ -82534,7 +82552,7 @@ process.on("unhandledRejection", (err) => {
   console.error("Erreur non gérée :", err);
 });
 require_canvas().init();
-(panel?.startOffline?.() ? new Promise(() => {}) : client.login(TOKEN)).catch((err) => {
+(panel?.startOffline?.() ? new Promise(() => {}) : loginBot()).catch((err) => {
   if (/disallowed intents/i.test(err.message)) {
     console.error(
       "\n❌ Discord refuse la connexion : il faut activer 2 options sur le portail développeur.\n   https://discord.com/developers/applications → ton application → Bot → Privileged Gateway Intents\n   ✔ SERVER MEMBERS INTENT\n   ✔ MESSAGE CONTENT INTENT\n   Enregistre, puis relance le bot.\n"

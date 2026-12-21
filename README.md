@@ -175,6 +175,15 @@ Depuis la page **💬 Messages privés**, tu parles aux membres **en message pri
 - Les commandes « définir » demandent la permission **Gérer le serveur**. Pour « afficher » : avec la permission **Gérer les messages**, le règlement est posté dans le salon (ou celui de l'option `salon`). Sans cette permission, le membre est le seul à le voir.
 - Sur le site : onglet **📜 Règlement & hiérarchie**, avec l'aperçu et le bouton **Publier dans ce salon**.
 
+## Rôle soutien (/akira dans le statut)
+
+- Un membre qui met **/akira** dans son statut Discord (la casse ne compte pas : `/Akira` marche aussi) reçoit automatiquement le rôle **Soutien**. S'il l'enlève, le rôle lui est retiré.
+- Le bot prend tout seul le rôle qui s'appelle « Soutien ». Pour en choisir un autre ou changer le texte : `/soutien config role:@… texte:/akira`. `/soutien voir` montre les réglages et la liste des soutiens. `/soutien verifier` vérifie tout le monde tout de suite.
+- **À activer une fois** : portail Discord → ton application → **Bot** → **Privileged Gateway Intents** → **PRESENCE INTENT** → Enregistrer, puis redémarre le bot. Sans ça, le bot démarre quand même, mais ne voit pas les statuts.
+- Le rôle du bot doit être **au-dessus** du rôle Soutien (Paramètres du serveur → Rôles).
+- Un membre hors ligne ou invisible garde son rôle : Discord ne montre pas son statut. Tout est revérifié à son retour, et toutes les 10 minutes.
+- Chaque rôle donné ou retiré apparaît dans les logs **Rôles**. Sur le site : onglet 🎉 Giveaways & tickets → **Rôle soutien**.
+
 ## Avis des tickets
 
 - Quand un ticket est fermé, le bot envoie **en MP à toutes les personnes du ticket** (l'auteur, les membres ajoutés et ceux qui ont écrit dedans) un message avec **5 boutons ⭐ de 1 à 5**.
@@ -194,7 +203,7 @@ panel/storage.js         fichiers du panneau : connexions, historique, statistiq
 panel/backup.js          création et restauration des sauvegardes
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

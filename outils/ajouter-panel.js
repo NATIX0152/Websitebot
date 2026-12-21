@@ -23,7 +23,8 @@ const EXT_END = "// ==== fin extensions ====";
 const RESTORE_MARK = "// ==== Panneau web : restauration ====";
 const RESTORE_END = "// ==== fin restauration ====";
 const LOGIN_OLD = "client.login(TOKEN).catch(";
-const LOGIN_NEW = "(panel?.startOffline?.() ? new Promise(() => {}) : client.login(TOKEN)).catch(";
+const LOGIN_V1 = "(panel?.startOffline?.() ? new Promise(() => {}) : client.login(TOKEN)).catch(";
+const LOGIN_NEW = "(panel?.startOffline?.() ? new Promise(() => {}) : loginBot()).catch(";
 const PRESENCE_V1 = "    const forced = panel?.presence?.();\n    if (forced) return c.user.setPresence(forced);\n";
 const PRESENCE = "    if (!c.isReady()) return;\n" + PRESENCE_V1;
 // Quand le bot est mis hors ligne depuis le panneau, ces minuteries attendent son retour
@@ -43,6 +44,12 @@ const GUARDS = [
     "    GatewayIntentBits.GuildInvites\n    // suivi des invitations\n  ],",
     "    GatewayIntentBits.GuildInvites,\n    // suivi des invitations\n    GatewayIntentBits.DirectMessages\n    // messages privés (panneau web)\n  ],",
     "intents du client",
+  ],
+  // Rôle soutien (extensions/soutien.js) : voir le statut des membres (intent privilégié, facultatif)
+  [
+    "    GatewayIntentBits.DirectMessages\n    // messages privés (panneau web)\n  ],",
+    "    GatewayIntentBits.DirectMessages,\n    // messages privés (panneau web)\n    GatewayIntentBits.GuildPresences\n    // privilégié, facultatif : rôle soutien selon le statut (/akira)\n  ],",
+    "intents du client (statuts)",
   ],
   [
     "partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User]",
@@ -88,8 +95,8 @@ if (process.argv.includes("--sans-token")) {
 // 0) Retirer un éventuel ancien branchement
 const hadOld = removeBlock(MARK, END_MARK) | removeBlock(RESTORE_MARK, RESTORE_END) | removeBlock(EXT_MARK, EXT_END);
 code = code.split(PRESENCE).join("").split(PRESENCE_V1).join("");
-for (const [before, after] of GUARDS) code = code.split(after).join(before);
-code = code.split(LOGIN_NEW).join(LOGIN_OLD);
+for (const [before, after] of [...GUARDS].reverse()) code = code.split(after).join(before);
+code = code.split(LOGIN_NEW).join(LOGIN_OLD).split(LOGIN_V1).join(LOGIN_OLD);
 if (hadOld) console.log("🔁 Ancien branchement du panneau retiré.");
 
 // 1) Appliquer une restauration en attente AVANT que les modules du bot lisent leurs fichiers
@@ -151,6 +158,22 @@ var extensions = [];
     return ext ? ext.handle(interaction) : handle(interaction);
   };
 })();
+// Connexion : si « PRESENCE INTENT » n'est pas activé sur le portail Discord, le bot démarre quand même
+// (sans le rôle soutien, qui a besoin de voir le statut des membres)
+var loginBot = async () => {
+  try {
+    return await client.login(TOKEN);
+  } catch (err) {
+    const { GatewayIntentBits: I, Status } = require_src();
+    if (!/disallowed intents/i.test(err?.message ?? "") || !client.options.intents.has(I.GuildPresences)) throw err;
+    console.warn("⚠️  « PRESENCE INTENT » n'est pas activé sur le portail Discord : le bot démarre sans le rôle soutien.\\n   Pour l'activer : https://discord.com/developers/applications → ton application → Bot → Privileged Gateway Intents → PRESENCE INTENT, puis redémarre le bot.");
+    client.options.intents = client.options.intents.remove(I.GuildPresences);
+    client.ws._ws = null;
+    client.ws.destroyed = false;
+    client.ws.status = Status.Idle;
+    return client.login(TOKEN);
+  }
+};
 ${EXT_END}
 ${MARK}
 var panel = null;
@@ -176,7 +199,7 @@ var panel = null;
         for (const ext of extensions) ext.flush?.();
       },
       // Mettre le bot en ligne / hors ligne depuis le panneau
-      login: () => client.login(TOKEN),
+      login: () => loginBot(),
       shutdown: async () => {
         activity.flush();
         levels.flush();
