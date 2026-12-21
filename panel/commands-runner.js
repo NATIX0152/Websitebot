@@ -336,7 +336,25 @@ function createRunner({ client, commands, ui, PermissionFlagsBits }) {
       });
     await Promise.race([task, new Promise((r) => setTimeout(r, MAX_WAIT_MS))]);
 
+    // Vrais pseudos pour les mentions <@id> affichées dans le panneau
+    const ids = new Set();
+    const scan = (t) => { for (const m of String(t || "").matchAll(/<@!?(\d{15,22})>/g)) ids.add(m[1]); };
+    for (const o of outputs) {
+      scan(o.content);
+      for (const e of o.embeds) {
+        scan(e.title); scan(e.description); scan(e.footer?.text);
+        for (const f of e.fields || []) { scan(f.name); scan(f.value); }
+      }
+    }
+    const mentions = {};
+    await Promise.all([...ids].slice(0, 50).map(async (id) => {
+      const m = guild.members.cache.get(id);
+      const u = m?.user ?? client.users.cache.get(id) ?? (await client.users.fetch(id).catch(() => null));
+      if (m || u) mentions[id] = m?.displayName ?? u.globalName ?? u.username;
+    }));
+
     return {
+      mentions,
       command: label,
       executor: { id: member.id, name: member.user.tag, avatar: member.user.displayAvatarURL({ size: 64 }) },
       outputs,

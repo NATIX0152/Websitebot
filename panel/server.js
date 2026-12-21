@@ -14,6 +14,8 @@ const path = require("path");
 const crypto = require("crypto");
 
 const { createRunner, CommandError } = require("./commands-runner.js");
+const { createStorage } = require("./storage.js");
+const registerFeatures = require("./features.js");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 const SESSION_TTL = 7 * 24 * 3600 * 1000;
@@ -40,6 +42,7 @@ const ECONOMY_DEFAULTS = { name: "pièces", emoji: "🪙", robEnabled: true, sho
 /* ---------- Console : on garde les dernières lignes pour le panneau ---------- */
 const logBuffer = [];
 let logSeq = 0;
+const logListeners = new Set();
 function captureConsole() {
   for (const level of ["log", "info", "warn", "error"]) {
     const original = console[level].bind(console);
@@ -48,8 +51,10 @@ function captureConsole() {
       const text = args
         .map((a) => (a instanceof Error ? a.stack || a.message : typeof a === "string" ? a : safeJson(a)))
         .join(" ");
-      logBuffer.push({ id: ++logSeq, t: Date.now(), level, text: text.slice(0, 4000) });
+      const line = { id: ++logSeq, t: Date.now(), level, text: text.slice(0, 4000) };
+      logBuffer.push(line);
       if (logBuffer.length > 500) logBuffer.shift();
+      for (const fn of logListeners) fn(line);
     };
   }
 }
@@ -71,7 +76,7 @@ function loadPassword(dataDir) {
   return { password, generated: true, file };
 }
 const sha = (s) => crypto.createHash("sha256").update(String(s)).digest();
-const sessions = new Map(); // token -> expiration
+let sessions = null; // connexions (voir storage.js), créé au démarrage du panneau
 const attempts = new Map(); // ip -> { count, until }
 
 function clientIp(req) {
@@ -96,10 +101,7 @@ function readCookie(req, name) {
 }
 function isAuthed(req) {
   const token = readCookie(req, "panel_session");
-  if (!token) return false;
-  const exp = sessions.get(token);
-  if (!exp || exp < Date.now()) { sessions.delete(token); return false; }
-  return true;
+  return !!token && sessions.valid(token);
 }
 
 /* ---------- Petites aides HTTP ---------- */
@@ -120,13 +122,13 @@ function send(res, status, body, headers = {}) {
   });
   res.end(isJson ? JSON.stringify(body) : body);
 }
-function readBody(req) {
+function readBody(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on("data", (c) => {
       size += c.length;
-      if (size > MAX_BODY) { reject(new HttpError(413, "Requête trop grosse")); req.destroy(); return; }
+      if (size > limit) { reject(new HttpError(413, "Requête trop grosse")); req.destroy(); return; }
       chunks.push(c);
     });
     req.on("end", () => {
@@ -162,7 +164,7 @@ const snowflake = (v, name = "ID") => {
   return v;
 };
 
-module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir, commands, ui }) {
+module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir, commands, ui, flush }) {
   const { ChannelType, ActivityType, EmbedBuilder, PermissionFlagsBits } = discord;
   const ACTIVITY_TYPES = {
     joue: ActivityType.Playing,
@@ -172,6 +174,8 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     perso: ActivityType.Custom,
   };
   captureConsole();
+  const storage = createStorage(dataDir);
+  sessions = storage.sessions;
   const { password, generated, file } = loadPassword(dataDir);
   const passwordHash = sha(password);
   let forcedPresence = null;
@@ -261,10 +265,10 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
 
   /* ---------- Routes de l'API ---------- */
   const routes = [];
-  const route = (method, pattern, handler) => {
+  const route = (method, pattern, handler, opts = {}) => {
     const keys = [];
     const re = new RegExp("^" + pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), "([^/]+)")) + "$");
-    routes.push({ method, re, keys, handler });
+    routes.push({ method, pattern, re, keys, handler, ...opts });
   };
 
   route("GET", "/api/status", () => status());
@@ -473,6 +477,86 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return { lines: logBuffer.filter((l) => l.id > since), last: logSeq };
   });
 
+  /* ---------- Pages ajoutées (membres, modération, sauvegarde…) ---------- */
+  registerFeatures({ route, client, store, storage, getGuild, userInfo, bad, HttpError, dataDir, flushBot: flush, snowflake });
+
+  /* ---------- Historique des actions ---------- */
+  const chName = (g, id) => (id ? `#${g?.channels.cache.get(id)?.name ?? id}` : "aucun salon");
+  const DESCRIBE = {
+    "/api/guilds/:id/protections": ({ body }) => `${body.key} ${body.value ? "activé" : "désactivé"}`,
+    "/api/guilds/:id/logs": ({ body, guild }) => `Logs « ${body.type} » → ${body.channelId ? chName(guild, body.channelId) : "désactivés"}`,
+    "/api/guilds/:id/whitelist": ({ body }) => `Liste blanche : ${body.action === "add" ? "ajout" : "retrait"} de ${body.userId}`,
+    "/api/guilds/:id/insults": ({ body }) => `Mot interdit ${body.action === "add" ? "ajouté" : "retiré"} : ${body.word}`,
+    "/api/guilds/:id/welcome": ({ body }) => `Réglages des ${body.type === "depart" ? "départs" : "arrivées"} modifiés`,
+    "/api/guilds/:id/levels": () => "Réglages des niveaux modifiés",
+    "/api/guilds/:id/economy": () => "Réglages de l'économie modifiés",
+    "/api/guilds/:id/send": ({ body, guild }) => `Message envoyé dans ${chName(guild, body.channelId)}`,
+    "/api/guilds/:id/leave": () => "Le bot a quitté le serveur",
+    "/api/presence": ({ body }) => (body.reset ? "Statut automatique rétabli" : `Statut : ${body.status}${body.text ? ` — ${body.type} ${body.text}` : ""}`),
+    "/api/commands/reload": () => "Commandes slash rechargées",
+    "/api/stop": () => "Arrêt du bot",
+    "/api/guilds/:id/commands/run": ({ body, result, guild }) => {
+      const opts = Object.entries(body.options || {})
+        .map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`)
+        .join(", ");
+      return `${result.command}${opts ? ` (${opts})` : ""} dans ${chName(guild, body.channelId)}${result.error ? ` — ❌ ${result.error}` : ""}`;
+    },
+  };
+  function recordAction(r, { params, body, result, ip }) {
+    if (r.audit === false) return;
+    const guild = params.id ? client.guilds.cache.get(params.id) : null;
+    let action;
+    try {
+      action = (r.describe || DESCRIBE[r.pattern])?.({ params, body, result, guild }) ?? `${r.method} ${r.pattern}`;
+    } catch {
+      action = r.pattern;
+    }
+    storage.history.add({ guildId: guild?.id ?? null, guild: guild?.name ?? null, action: String(action).slice(0, 500), ip, error: !!result?.error });
+  }
+
+  /* ---------- Temps réel (Server-Sent Events) ---------- */
+  const eventClients = new Set();
+  function openEvents(req, res) {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+      "X-Content-Type-Options": "nosniff",
+    });
+    const push = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const client_ = { push };
+    eventClients.add(client_);
+    push("status", status());
+    const ping = setInterval(() => res.write(": ping\n\n"), 25000);
+    req.on("close", () => {
+      clearInterval(ping);
+      eventClients.delete(client_);
+    });
+  }
+  logListeners.add((line) => {
+    for (const c of eventClients) c.push("log", line);
+  });
+  setInterval(() => {
+    if (!eventClients.size) return;
+    const s = status();
+    for (const c of eventClients) c.push("status", s);
+  }, 5000).unref();
+
+  /* ---------- Statistiques par jour (graphiques) ---------- */
+  const { Events } = discord;
+  client.on(Events.MessageCreate, (m) => {
+    if (m.guild && !m.author?.bot && !m.system) storage.stats.bump(m.guild.id, "messages");
+  });
+  client.on(Events.GuildMemberAdd, (m) => storage.stats.bump(m.guild.id, "joins"));
+  client.on(Events.GuildMemberRemove, (m) => storage.stats.bump(m.guild.id, "leaves"));
+  const snapshotMembers = () => {
+    for (const g of client.guilds.cache.values()) storage.stats.setMembers(g.id, g.memberCount);
+    storage.stats.prune();
+  };
+  client.once(Events.ClientReady, snapshotMembers);
+  setInterval(snapshotMembers, 3600e3).unref();
+
   /* ---------- Serveur HTTP ---------- */
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://panel.local");
@@ -488,7 +572,8 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
       if (!url.pathname.startsWith("/api/")) return send(res, 404, "Page introuvable");
 
       // Protection CSRF : toutes les requêtes API doivent venir de notre page
-      if (req.headers["x-panel"] !== "1") throw new HttpError(403, "Requête refusée");
+      const isEvents = url.pathname === "/api/events" && req.method === "GET";
+      if (req.headers["x-panel"] !== "1" && !isEvents) throw new HttpError(403, "Requête refusée");
 
       if (url.pathname === "/api/login" && req.method === "POST") {
         const ip = clientIp(req);
@@ -501,7 +586,7 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
         }
         attempts.delete(ip);
         const token = crypto.randomBytes(32).toString("hex");
-        sessions.set(token, Date.now() + SESSION_TTL);
+        sessions.add(token, Date.now() + SESSION_TTL);
         const secure = req.headers["x-forwarded-proto"] === "https" || req.socket.encrypted ? "; Secure" : "";
         console.log(`[Panneau] Connexion au panneau (IP ${ip})`);
         return send(res, 200, { ok: true }, {
@@ -509,18 +594,28 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
         });
       }
       if (url.pathname === "/api/logout" && req.method === "POST") {
-        sessions.delete(readCookie(req, "panel_session"));
+        const t = readCookie(req, "panel_session");
+        if (t) sessions.remove(t);
         return send(res, 200, { ok: true }, { "Set-Cookie": "panel_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" });
       }
       if (!isAuthed(req)) throw new HttpError(401, "Non connecté");
+      if (url.pathname === "/api/events" && req.method === "GET") return openEvents(req, res);
 
       for (const r of routes) {
         if (r.method !== req.method) continue;
         const m = url.pathname.match(r.re);
         if (!m) continue;
         const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-        const body = req.method === "POST" ? await readBody(req) : {};
-        return send(res, 200, await r.handler({ params, body, query: url.searchParams }));
+        const body = req.method === "POST" ? await readBody(req, r.maxBody) : {};
+        const result = await r.handler({ params, body, query: url.searchParams });
+        if (req.method === "POST") recordAction(r, { params, body, result, ip: clientIp(req) });
+        if (r.download) {
+          return send(res, 200, JSON.stringify(result), {
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Disposition": `attachment; filename="${r.download()}"`,
+          });
+        }
+        return send(res, 200, result);
       }
       throw new HttpError(404, "Route inconnue");
     } catch (err) {
@@ -543,10 +638,7 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     }
   });
 
-  setInterval(() => {
-    const now = Date.now();
-    for (const [t, exp] of sessions) if (exp < now) sessions.delete(t);
-  }, 3600e3).unref();
+  setInterval(() => sessions.purge(), 3600e3).unref();
 
   return {
     presence: () => (forcedPresence ? forcedPresence.presence : null),

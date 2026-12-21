@@ -1,10 +1,10 @@
 /*
- * Ajoute le panneau web à un index.js du bot (par exemple une nouvelle version).
+ * Branche le panneau web sur un index.js du bot (par exemple une nouvelle version).
  *
- *   node outils/ajouter-panel.js chemin/vers/index.js            → modifie le fichier
+ *   node outils/ajouter-panel.js chemin/vers/index.js              → modifie le fichier
  *   node outils/ajouter-panel.js chemin/vers/index.js --sans-token → et vide le token
  *
- * Le script ne fait rien si le panneau est déjà branché.
+ * Le script peut être relancé sans risque : il retire l'ancien branchement avant de mettre le nouveau.
  */
 const fs = require("fs");
 
@@ -14,9 +14,13 @@ if (!file) {
   process.exit(1);
 }
 let code = fs.readFileSync(file, "utf8");
+const original = code;
+
 const MARK = "// ==== Panneau web ====";
 const END_MARK = "// =======================";
-const VERSION = "// panneau v2";
+const RESTORE_MARK = "// ==== Panneau web : restauration ====";
+const RESTORE_END = "// ==== fin restauration ====";
+const PRESENCE = "    const forced = panel?.presence?.();\n    if (forced) return c.user.setPresence(forced);\n";
 
 function replaceOnce(search, replacement, label) {
   const count = code.split(search).length - 1;
@@ -26,29 +30,49 @@ function replaceOnce(search, replacement, label) {
   }
   code = code.replace(search, replacement);
 }
+function removeBlock(start, end) {
+  const i = code.indexOf(start);
+  if (i === -1) return false;
+  const j = code.indexOf(end, i);
+  if (j === -1) return false;
+  code = code.slice(0, i) + code.slice(j + end.length + 1); // +1 : le retour à la ligne
+  return true;
+}
 
 if (process.argv.includes("--sans-token")) {
-  code = code.replace(/const BOT_TOKEN = "[^"]*";/, 'const BOT_TOKEN = ""; // le token se met dans le fichier .env (DISCORD_TOKEN=...)');
+  code = code.replace(/const BOT_TOKEN = "[^"]*";[^\n]*/, 'const BOT_TOKEN = ""; // le token se met dans le fichier .env (DISCORD_TOKEN=...)');
   console.log("🔒 Token retiré du fichier.");
 }
 
-// Ancienne version du branchement : on la retire pour mettre la nouvelle
-if (code.includes(MARK) && !code.includes(VERSION)) {
-  const start = code.indexOf(MARK);
-  const end = code.indexOf(END_MARK, start) + END_MARK.length;
-  code = code.slice(0, start - 1) + code.slice(end);
-  code = code.replace("    const forced = panel?.presence?.();\n    if (forced) return c.user.setPresence(forced);\n", "");
-  console.log("🔁 Ancien branchement du panneau remplacé.");
-}
+// 0) Retirer un éventuel ancien branchement
+const hadOld = removeBlock(MARK, END_MARK) | removeBlock(RESTORE_MARK, RESTORE_END);
+code = code.split(PRESENCE).join("");
+if (hadOld) console.log("🔁 Ancien branchement du panneau retiré.");
 
-if (code.includes(MARK)) {
-  console.log("ℹ️  Le panneau est déjà branché sur ce fichier.");
-} else {
-  // 1) Charger le panneau juste après la création du client Discord
-  replaceOnce(
-    "\nasync function registerCommands(guild) {",
-    `
-${MARK} ${VERSION}
+// 1) Appliquer une restauration en attente AVANT que les modules du bot lisent leurs fichiers
+replaceOnce(
+  "// src/index.js\n",
+  `// src/index.js
+${RESTORE_MARK}
+(() => {
+  const backupFile = require("path").join(require_paths().ROOT, "panel", "backup.js");
+  if (!require("fs").existsSync(backupFile)) return;
+  try {
+    require(backupFile).applyPendingRestore(require_paths().DATA_DIR);
+  } catch (err) {
+    console.error("❌ Restauration de la sauvegarde impossible :", err);
+  }
+})();
+${RESTORE_END}
+`,
+  "// src/index.js"
+);
+
+// 2) Charger le panneau juste après la création du client Discord
+replaceOnce(
+  "\nasync function registerCommands(guild) {",
+  `
+${MARK}
 var panel = null;
 (() => {
   const panelFile = require("path").join(require_paths().ROOT, "panel", "server.js");
@@ -62,6 +86,12 @@ var panel = null;
       registerCommands: (g) => registerCommands(g),
       commands,
       ui,
+      // Écrit sur le disque les données gardées en mémoire (pour les sauvegardes)
+      flush: () => {
+        levels.flush();
+        weeklyboard.flush();
+        invites._flush();
+      },
       dataDir: require_paths().DATA_DIR
     });
   } catch (err) {
@@ -70,16 +100,18 @@ var panel = null;
 })();
 ${END_MARK}
 async function registerCommands(guild) {`,
-    "async function registerCommands"
-  );
+  "async function registerCommands"
+);
 
-  // 2) Le statut choisi dans le panneau remplace le statut automatique
-  replaceOnce(
-    "  const update = () => {\n    const members = c.guilds.cache.reduce(",
-    "  const update = () => {\n    const forced = panel?.presence?.();\n    if (forced) return c.user.setPresence(forced);\n    const members = c.guilds.cache.reduce(",
-    "startPresence → update"
-  );
+// 3) Le statut choisi dans le panneau remplace le statut automatique
+replaceOnce(
+  "  const update = () => {\n    const members = c.guilds.cache.reduce(",
+  "  const update = () => {\n" + PRESENCE + "    const members = c.guilds.cache.reduce(",
+  "startPresence → update"
+);
+
+if (code === original) console.log("ℹ️  Rien à changer.");
+else {
+  fs.writeFileSync(file, code);
   console.log("✅ Panneau web branché.");
 }
-
-fs.writeFileSync(file, code);

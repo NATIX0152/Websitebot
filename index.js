@@ -82212,6 +82212,17 @@ ${shown.join("\n") || "-# Contenu inconnu."}`
 });
 
 // src/index.js
+// ==== Panneau web : restauration ====
+(() => {
+  const backupFile = require("path").join(require_paths().ROOT, "panel", "backup.js");
+  if (!require("fs").existsSync(backupFile)) return;
+  try {
+    require(backupFile).applyPendingRestore(require_paths().DATA_DIR);
+  } catch (err) {
+    console.error("❌ Restauration de la sauvegarde impossible :", err);
+  }
+})();
+// ==== fin restauration ====
 require_main().config({ path: require("path").join(require_paths().ROOT, ".env") });
 var TOKEN = process.env.DISCORD_TOKEN || (typeof BOT_TOKEN !== "undefined" ? BOT_TOKEN : "");
 var { Client: Client2, GatewayIntentBits, Events: Events2, Partials, AuditLogEvent, ActivityType } = require_src();
@@ -82259,7 +82270,7 @@ var client = new Client2({
   // Partials : réagir sur un message envoyé avant le dernier redémarrage
   partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User]
 });
-// ==== Panneau web ==== // panneau v2
+// ==== Panneau web ====
 var panel = null;
 (() => {
   const panelFile = require("path").join(require_paths().ROOT, "panel", "server.js");
@@ -82273,6 +82284,12 @@ var panel = null;
       registerCommands: (g) => registerCommands(g),
       commands,
       ui,
+      // Écrit sur le disque les données gardées en mémoire (pour les sauvegardes)
+      flush: () => {
+        levels.flush();
+        weeklyboard.flush();
+        invites._flush();
+      },
       dataDir: require_paths().DATA_DIR
     });
   } catch (err) {

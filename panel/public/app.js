@@ -121,6 +121,7 @@ function loading() {
 /* ---------- Connexion ---------- */
 function showLogin() {
   stopPolling();
+  live.close();
   $("#app").classList.add("hidden");
   $("#login").classList.remove("hidden");
   $("#login-password").focus();
@@ -148,7 +149,9 @@ $("#logout").addEventListener("click", async () => {
 /* ---------- Barre latérale ---------- */
 let lastStatus = null;
 async function refreshStatus() {
-  const s = await api("/api/status");
+  return paintStatus(await api("/api/status"));
+}
+function paintStatus(s) {
   lastStatus = s;
   const img = $("#bot-avatar");
   if (!img.dataset.fallback) {
@@ -168,10 +171,13 @@ async function refreshStatus() {
 /* ---------- Pages ---------- */
 let pageTimer = null;
 let logsTimer = null;
+let pageCleanup = [];
 function stopPolling() {
   clearInterval(pageTimer);
   clearInterval(logsTimer);
   pageTimer = logsTimer = null;
+  pageCleanup.forEach((fn) => fn());
+  pageCleanup = [];
 }
 
 async function pageDashboard() {
@@ -236,14 +242,19 @@ async function pageDashboard() {
     )
   );
 
-  pageTimer = setInterval(async () => {
-    const s = await refreshStatus().catch(() => null);
-    if (!s) return;
+  const onStatus = (s) => {
     fillStats(s);
     heroDot.className = `dot ${s.online ? "ok" : "off"}`;
     heroPill.className = `pill ${s.online ? "ok" : "off"}`;
     heroPill.textContent = s.online ? "En ligne" : "Hors ligne";
-  }, 10000);
+  };
+  pageCleanup.push(live.on("status", onStatus));
+  // Secours si le temps réel ne passe pas (proxy de l'hébergeur…)
+  pageTimer = setInterval(async () => {
+    if (live.connected) return;
+    const s = await refreshStatus().catch(() => null);
+    if (s) onStatus(s);
+  }, 15000);
 }
 
 const guildCard = (g) =>
@@ -274,17 +285,20 @@ async function pageGuilds() {
 
 const GUILD_TABS = [
   ["infos", "📋 Infos"],
+  ["membres", "👥 Membres"],
+  ["moderation", "🔨 Modération"],
   ["commandes", "⌨️ Commandes"],
   ["protections", "🛡️ Protections"],
   ["logs", "📜 Logs"],
   ["bienvenue", "👋 Arrivées / départs"],
   ["niveaux", "📈 Niveaux & économie"],
+  ["communaute", "🎉 Giveaways & tickets"],
   ["message", "✉️ Envoyer un message"],
 ];
 
-async function pageGuild(id, tab = "infos") {
+async function pageGuild(id, tab = "infos", extra = null) {
   const g = await api(`/api/guilds/${id}`);
-  const reload = (t = tab) => pageGuild(id, t);
+  const reload = (t = tab) => pageGuild(id, t, extra);
   const active = Object.values(g.protections).filter(Boolean).length;
   const body = h("div");
   const tabs = h(
@@ -292,8 +306,8 @@ async function pageGuild(id, tab = "infos") {
     { class: "tabs" },
     GUILD_TABS.map(([key, label]) => h("button", { class: key === tab ? "active" : "", onclick: () => (location.hash = `#/serveurs/${id}/${key}`) }, label))
   );
-  const renderers = { commandes: tabCommands, infos: tabInfos, protections: tabProtections, logs: tabLogs, bienvenue: tabWelcome, niveaux: tabLevels, message: tabMessage };
-  body.append(...[].concat((renderers[tab] || tabInfos)(g, reload)));
+  const renderers = { membres: tabMembers, moderation: tabModeration, communaute: tabCommunity, commandes: tabCommands, infos: tabInfos, protections: tabProtections, logs: tabLogs, bienvenue: tabWelcome, niveaux: tabLevels, message: tabMessage };
+  body.append(...[].concat((renderers[tab] || tabInfos)(g, reload, extra)));
   show(
     h("a", { class: "back", href: "#/serveurs" }, "← Tous les serveurs"),
     h(
@@ -321,6 +335,7 @@ async function pageGuild(id, tab = "infos") {
 
 function tabInfos(g) {
   return [
+    statsCharts(g),
     h(
       "div",
       { class: "grid" },
@@ -466,6 +481,9 @@ function tabWelcome(g, reload) {
 }
 
 function tabLevels(g, reload) {
+  return [levelSettings(g, reload), progressionCards(g)];
+}
+function levelSettings(g, reload) {
   const L = g.levels;
   const enabled = h("input", { type: "checkbox", checked: L.enabled });
   const channel = channelSelect(g.channels, L.channelId, "— Salon où le membre a écrit —");
@@ -492,7 +510,6 @@ function tabLevels(g, reload) {
       field("Salon des annonces de niveau", channel),
       field("Message de passage de niveau", message, "Variables : {membre}, {niveau}"),
       field("Couleur de la carte de rang", col),
-      h("p", { class: "help" }, `🎁 ${plural(Object.keys(L.rewards || {}).length, "récompense")} de rôle (à gérer avec /niveaux sur Discord).`),
       h("button", { class: "btn primary", type: "submit" }, "💾 Enregistrer")
     ),
     h(
@@ -508,7 +525,6 @@ function tabLevels(g, reload) {
       h("h2", {}, "💰 Économie"),
       h("div", { class: "row" }, h("div", { class: "grow" }, field("Nom de la monnaie", name)), h("div", { class: "grow" }, field("Emoji", emoji))),
       settingRow("🦹", "Autoriser /voler", "Les membres peuvent se voler de l'argent.", sw(rob)),
-      h("p", { class: "help mt12" }, `🛍️ ${plural((E.shop || []).length, "article")} en boutique (à gérer avec /eco sur Discord).`),
       h("button", { class: "btn primary", type: "submit" }, "💾 Enregistrer")
     )
   );
@@ -698,7 +714,20 @@ async function pageConsole() {
   };
   await poll();
   if (!all.length) redraw();
-  logsTimer = setInterval(() => poll().catch(() => {}), 2000);
+  // En direct via le flux d'événements ; on vérifie quand même toutes les 10 s au cas où
+  pageCleanup.push(live.on("log", (l) => {
+    if (paused || l.id <= since) return;
+    since = l.id;
+    all.push(l);
+    if (all.length > 1000) all.shift();
+    if (matches(l)) {
+      if (box.childNodes.length === 1 && box.firstChild?.classList?.contains("t")) box.replaceChildren();
+      box.append(line(l));
+      while (box.childNodes.length > 1000) box.firstChild.remove();
+      if (follow) box.scrollTop = box.scrollHeight;
+    }
+  }));
+  logsTimer = setInterval(() => poll().catch(() => {}), live.connected ? 10000 : 2000);
 }
 
 /* ---------- Navigation ---------- */
@@ -706,13 +735,15 @@ async function router() {
   stopPolling();
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const page = parts[0] || "";
-  const nav = { "": "dashboard", serveurs: "guilds", statut: "presence", console: "console" }[page] || "dashboard";
+  const nav = { "": "dashboard", serveurs: "guilds", statut: "presence", console: "console", historique: "history", sauvegarde: "backup" }[page] || "dashboard";
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
-  const titles = { dashboard: "Tableau de bord", guilds: "Serveurs", presence: "Statut du bot", console: "Console" };
+  const titles = { dashboard: "Tableau de bord", guilds: "Serveurs", presence: "Statut du bot", console: "Console", history: "Historique", backup: "Sauvegarde" };
   document.title = `${titles[nav]} · Panneau du bot`;
   loading();
   try {
-    if (page === "serveurs" && parts[1]) await pageGuild(parts[1], parts[2]);
+    if (page === "serveurs" && parts[1]) await pageGuild(parts[1], parts[2], parts[3]);
+    else if (page === "historique") await pageHistory();
+    else if (page === "sauvegarde") await pageBackup();
     else if (page === "serveurs") await pageGuilds();
     else if (page === "statut") await pagePresence();
     else if (page === "console") await pageConsole();
@@ -735,12 +766,12 @@ async function start() {
   }
   $("#login").classList.add("hidden");
   $("#app").classList.remove("hidden");
+  live.connect();
   router();
   if (!statusTimer) statusTimer = setInterval(() => {
     if (!$("#app").classList.contains("hidden")) refreshStatus().catch(() => {});
   }, 30000);
 }
-start();
 
 /* ======================================================================
  * Onglet « Commandes » : exécuter les commandes slash du bot depuis le site
@@ -966,6 +997,7 @@ function memberPicker(g) {
 
 /** Affiche le résultat d'une commande, façon Discord. */
 function renderRun(g, r) {
+  g._mentions = { ...(g._mentions || {}), ...(r.mentions || {}) };
   const box = h("div", { class: "card run-box" });
   box.append(h("div", { class: "card-head" }, h("h3", { class: "m0" }, `Résultat de ${r.command}`), r.error ? h("span", { class: "pill off" }, "Erreur") : h("span", { class: "pill ok" }, "Exécutée")));
   if (r.error) box.append(h("div", { class: "run-error" }, `❌ ${r.error}`));
@@ -1036,7 +1068,10 @@ function inline(g, line, into) {
     if (t.startsWith("**")) node = h("strong", {}, t.slice(2, -2));
     else if (t.startsWith("`")) node = h("code", { class: "dinline" }, t.slice(1, -1));
     else if (t.startsWith("<@&")) node = h("span", { class: "dmention" }, `@${g.roles.find((r) => r.id === t.slice(3, -1))?.name || "rôle"}`);
-    else if (t.startsWith("<@")) node = h("span", { class: "dmention" }, `@${t.replace(/\D/g, "") === (lastStatus?.id || "") ? "bot" : "membre"}`);
+    else if (t.startsWith("<@")) {
+      const id = t.replace(/\D/g, "");
+      node = h("span", { class: "dmention" }, `@${g._mentions?.[id] ?? (id === lastStatus?.id ? (lastStatus.tag || "bot").split("#")[0] : "membre")}`);
+    }
     else if (t.startsWith("<#")) node = h("span", { class: "dmention" }, `#${g.allChannels.find((c) => c.id === t.slice(2, -1))?.name || "salon"}`);
     else if (t.startsWith("<t:")) {
       const [, ts, style] = t.match(/<t:(\d+)(?::(\w))?>/);
@@ -1061,3 +1096,633 @@ function relative(d) {
   const txt = `${v} ${unit}${v > 1 ? "s" : ""}`;
   return diff >= 0 ? `dans ${txt}` : `il y a ${txt}`;
 }
+
+/* ======================================================================
+ * Temps réel : statut du bot et console poussés par le serveur
+ * ====================================================================== */
+const live = {
+  es: null,
+  connected: false,
+  handlers: { status: new Set(), log: new Set() },
+  connect() {
+    if (this.es || !window.EventSource) return;
+    const es = new EventSource("/api/events");
+    this.es = es;
+    for (const ev of ["status", "log"]) {
+      es.addEventListener(ev, (e) => {
+        this.connected = true;
+        let d;
+        try { d = JSON.parse(e.data); } catch { return; }
+        if (ev === "status") paintStatus(d);
+        this.handlers[ev].forEach((fn) => fn(d));
+      });
+    }
+    es.onerror = () => { this.connected = false; };
+  },
+  close() {
+    this.es?.close();
+    this.es = null;
+    this.connected = false;
+  },
+  on(ev, fn) {
+    this.handlers[ev].add(fn);
+    return () => this.handlers[ev].delete(fn);
+  },
+};
+
+/* ======================================================================
+ * Petits outils communs
+ * ====================================================================== */
+const fmtDate = (ts, withTime = false) => (ts ? new Date(ts).toLocaleString("fr-FR", withTime ? { dateStyle: "short", timeStyle: "short" } : { dateStyle: "medium" }) : "—");
+function fmtDuration(ms) {
+  if (!ms) return "";
+  const parts = [];
+  for (const [u, size] of [["j", 864e5], ["h", 36e5], ["min", 6e4]]) {
+    const n = Math.floor(ms / size);
+    if (n) parts.push(`${n} ${u}`);
+    ms -= n * size;
+  }
+  return parts.join(" ");
+}
+const ACTION_LABEL = { mute: "🔇 mute", kick: "👢 expulsion", ban: "🔨 bannissement" };
+
+function openModal(title, content, { wide = false } = {}) {
+  const close = () => {
+    back.remove();
+    document.removeEventListener("keydown", onKey);
+  };
+  const onKey = (e) => e.key === "Escape" && close();
+  const box = h("div", { class: `modal ${wide ? "wide" : ""}`, role: "dialog", "aria-modal": "true" },
+    h("div", { class: "card-head" }, h("h2", { class: "m0" }, title), h("button", { class: "btn ghost small", type: "button", onclick: close, "aria-label": "Fermer" }, "✕")),
+    content);
+  const back = h("div", { class: "modal-backdrop", onclick: (e) => e.target === back && close() }, box);
+  document.addEventListener("keydown", onKey);
+  document.body.append(back);
+  box.querySelector("input, select, textarea")?.focus();
+  return { close, box };
+}
+
+// Les définitions des commandes ne changent pas : on les garde en mémoire
+let defsCache = null;
+async function getDefs(g) {
+  if (!defsCache) defsCache = await api(`/api/guilds/${g.id}/commands`);
+  return defsCache;
+}
+function optionsOf(def, group, sub) {
+  let opts = def.options || [];
+  if (group) opts = opts.find((o) => o.type === OPT.GROUP && o.name === group)?.options || [];
+  if (sub) opts = opts.find((o) => o.type === OPT.SUB && o.name === sub)?.options || [];
+  return opts;
+}
+const defaultChannel = (g) => localStorage.getItem(lastChannelKey(g.id)) || g.channels[0]?.id || "";
+
+/** Texte court d'un résultat de commande, pour une notification. */
+function summary(r) {
+  if (r.error) return `❌ ${r.error}`;
+  const o = r.outputs[0];
+  if (!o) return "✅ Fait";
+  const raw = o.content || o.embeds[0]?.description || o.embeds[0]?.title || "✅ Fait";
+  return raw.replace(/<@!?(\d+)>/g, (_, id) => `@${r.mentions?.[id] ?? "membre"}`).replace(/<#\d+>/g, "#salon").replace(/\*\*/g, "").split("\n")[0].slice(0, 160);
+}
+const looksLikeError = (r) => !!r.error || r.outputs.some((o) => (o.embeds[0]?.color === 15158332) || /^❌/.test(o.content || o.embeds[0]?.description || ""));
+
+/**
+ * Fenêtre qui lance une vraie commande du bot. Les champs sont créés à partir de la
+ * définition de la commande ; `preset` remplit (et cache) certaines options, ex. le membre.
+ */
+async function commandDialog(g, { name, group = null, sub = null, preset = {}, title, desc, danger = false, confirmLabel, fixedChannel = null, onDone }) {
+  const data = await getDefs(g);
+  const def = data.definitions.find((d) => d.name === name);
+  if (!def) return toast(`Commande /${name} introuvable`, false);
+  const inputs = new Map();
+  const fields = optionsOf(def, group, sub).filter((o) => !(o.name in preset)).map((o) => optionField(g, o, inputs));
+  const channel = fixedChannel ? null : channelSelect(g.channels, defaultChannel(g), "— Choisir un salon —");
+  const result = h("div", { class: "mt12" });
+  const btn = h("button", { class: `btn ${danger ? "danger" : "primary"} block mt12`, type: "submit" }, confirmLabel || "Valider");
+  const label = `/${name}${group ? ` ${group}` : ""}${sub ? ` ${sub}` : ""}`;
+  const form = h(
+    "form",
+    {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const options = { ...preset };
+        for (const [n, get] of inputs) {
+          const v = get();
+          if (v !== null && v !== "" && v !== undefined) options[n] = v;
+        }
+        const channelId = fixedChannel || channel.value;
+        if (channel?.value) localStorage.setItem(lastChannelKey(g.id), channel.value);
+        result.replaceChildren(h("div", { class: "skeleton small-skel" }));
+        try {
+          const r = await act(btn, () => api(`/api/guilds/${g.id}/commands/run`, { name, group, sub, channelId, options }), null);
+          result.replaceChildren(renderRun(g, r));
+          if (!looksLikeError(r)) {
+            toast(summary(r));
+            onDone?.(r);
+          }
+        } catch (err) {
+          result.replaceChildren(h("div", { class: "run-error" }, `❌ ${err.message}`));
+        }
+      },
+    },
+    desc ? h("p", { class: "muted mt0" }, desc) : null,
+    h("div", { class: "help mb0" }, "Commande lancée : ", h("code", { class: "dinline" }, label)),
+    h("div", { class: "mt12" }, fields),
+    channel ? field("Salon où le bot répond (réponses publiques)", channel) : null,
+    btn
+  );
+  openModal(title || label, h("div", {}, form, result));
+}
+
+/** Lance une commande sans fenêtre (petites actions), avec confirmation facultative. */
+async function quickRun(g, { name, group = null, sub = null, options = {}, confirmText, channelId, onDone }) {
+  if (confirmText && !confirm(confirmText)) return;
+  try {
+    const r = await api(`/api/guilds/${g.id}/commands/run`, { name, group, sub, channelId: channelId || defaultChannel(g), options });
+    toast(summary(r), !looksLikeError(r));
+    if (!looksLikeError(r)) onDone?.(r);
+    return r;
+  } catch (err) {
+    toast(err.message, false);
+  }
+}
+
+/* ======================================================================
+ * Onglet « Membres » : recherche + fiche avec actions
+ * ====================================================================== */
+function tabMembers(g, reload, uid) {
+  if (uid) return memberProfile(g, uid);
+  const list = h("div", { class: "member-grid" }, h("div", { class: "skeleton" }));
+  const search = h("input", { type: "search", placeholder: "Pseudo ou ID Discord…", autocomplete: "off" });
+  const title = h("h2", { class: "m0" }, "🕒 Arrivés récemment");
+  const card = (m) =>
+    h("a", { class: "member-item", href: `#/serveurs/${g.id}/membres/${m.id}` }, avatar(m.avatar, "avatar sm"),
+      h("div", {}, h("div", { class: "name" }, m.display || m.name, m.bot ? " 🤖" : ""), h("div", { class: "muted small" }, m.joinedAt ? `${m.name} · arrivé le ${fmtDate(m.joinedAt)}` : m.inGuild === false ? `${m.name} · pas sur le serveur` : m.name)),
+      h("span", { class: "arrow" }, "→"));
+  const showRecent = async () => {
+    title.textContent = "🕒 Arrivés récemment";
+    const recent = await api(`/api/guilds/${g.id}/members-recent`).catch(() => []);
+    list.replaceChildren(...(recent.length ? recent.map(card) : [empty("👥", "Aucun membre en mémoire pour l'instant : utilise la recherche.")]));
+  };
+  let timer;
+  search.addEventListener("input", () => {
+    clearTimeout(timer);
+    const q = search.value.trim();
+    if (q.length < 2) return showRecent();
+    timer = setTimeout(async () => {
+      title.textContent = `🔍 Résultats pour « ${q} »`;
+      const found = await api(`/api/guilds/${g.id}/members?q=${encodeURIComponent(q)}`).catch(() => []);
+      list.replaceChildren(...(found.length ? found.map(card) : [empty("🔍", "Aucun membre trouvé.")]));
+    }, 250);
+  });
+  showRecent();
+  return [
+    h("div", { class: "card" }, h("div", { class: "search" }, search), h("p", { class: "help mt8 mb0" }, "Tape au moins 2 lettres du pseudo, ou colle un ID Discord (même d'une personne qui n'est plus sur le serveur).")),
+    h("div", { class: "card" }, h("div", { class: "card-head" }, title), list),
+  ];
+}
+
+function memberProfile(g, uid) {
+  const root = h("div", {}, h("div", { class: "skeleton" }));
+  const load = async () => {
+    let m;
+    try {
+      m = await api(`/api/guilds/${g.id}/members/${uid}`);
+    } catch (e) {
+      return root.replaceChildren(h("a", { class: "back", href: `#/serveurs/${g.id}/membres` }, "← Membres"), h("div", { class: "card mt12" }, empty("😕", e.message)));
+    }
+    const reload = () => load();
+    const base = { membre: uid };
+    const cmd = (opts) => commandDialog(g, { onDone: reload, ...opts });
+    const badges = [
+      m.bot && h("span", { class: "pill" }, "🤖 Bot"),
+      m.isOwner && h("span", { class: "pill brand" }, "👑 Propriétaire"),
+      m.whitelisted && h("span", { class: "pill" }, "🤍 Liste blanche"),
+      m.timeoutUntil && h("span", { class: "pill warn" }, `🔇 Muet jusqu'au ${fmtDate(m.timeoutUntil, true)}`),
+      m.banned && h("span", { class: "pill off" }, "🔨 Banni"),
+      !m.inGuild && !m.banned && h("span", { class: "pill off" }, "Pas sur le serveur"),
+      m.warns.length > 0 && h("span", { class: "pill warn" }, `⚠️ ${plural(m.warns.length, "avertissement")}`),
+    ].filter(Boolean);
+
+    const actions = h("div", { class: "actions" },
+      m.inGuild && h("button", { class: "btn", onclick: () => cmd({ name: "warn", preset: base, title: `Avertir ${m.display}` }) }, "⚠️ Avertir"),
+      m.inGuild && !m.timeoutUntil && h("button", { class: "btn", disabled: !m.can.mute, onclick: () => cmd({ name: "mute", preset: base, title: `Rendre muet ${m.display}`, desc: "Durée : 10m, 1h, 2j, 1h30m… (28 jours maximum)." }) }, "🔇 Mute"),
+      m.timeoutUntil && h("button", { class: "btn", onclick: () => cmd({ name: "unmute", preset: base, title: `Rendre la parole à ${m.display}` }) }, "🔊 Unmute"),
+      m.inGuild && h("button", { class: "btn danger", disabled: !m.can.kick, onclick: () => cmd({ name: "kick", preset: base, danger: true, confirmLabel: "Expulser", title: `Expulser ${m.display}` }) }, "👢 Expulser"),
+      !m.banned && h("button", { class: "btn danger", disabled: m.inGuild && !m.can.ban, onclick: () => cmd({ name: "ban", preset: base, danger: true, confirmLabel: "Bannir", title: `Bannir ${m.display}` }) }, "🔨 Bannir"),
+      m.banned && h("button", { class: "btn", onclick: () => cmd({ name: "unban", preset: { utilisateur: uid }, title: `Débannir ${m.display}` }) }, "🔓 Débannir")
+    );
+    const noPerm = m.inGuild && (!m.can.kick || !m.can.ban || !m.can.mute) && !m.isOwner
+      ? h("p", { class: "help mt12 mb0" }, "Certaines actions sont grisées : le rôle du bot est en dessous de celui de ce membre.")
+      : null;
+
+    const xpPct = m.level.needed ? Math.round((m.level.current / m.level.needed) * 100) : 0;
+    const money = (n) => `${fr(n)} ${m.economy.emoji}`;
+
+    const rolesCard = h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, `🎖️ Rôles (${m.roles.length})`),
+        m.inGuild && h("button", { class: "btn small", onclick: () => cmd({ name: "rank", preset: base, title: `Donner un rôle à ${m.display}` }) }, "➕ Donner un rôle")),
+      h("div", { class: "chips" },
+        m.roles.length
+          ? m.roles.map((r) => {
+              const dot = h("span", { class: "role-dot" });
+              if (r.color) dot.style.background = r.color;
+              return h("span", { class: "chip" }, dot, r.name,
+                m.inGuild && h("button", { title: "Retirer ce rôle", onclick: () => quickRun(g, { name: "derank", options: { membre: uid, role: r.id }, confirmText: `Retirer le rôle « ${r.name} » à ${m.display} ?`, onDone: reload }) }, "×"));
+            })
+          : h("span", { class: "muted" }, "Aucun rôle.")));
+
+    const warnsCard = h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, `⚠️ Avertissements (${m.warns.length})`),
+        m.warns.length > 1 && h("button", { class: "btn small danger", onclick: () => quickRun(g, { name: "unwarn", options: { membre: uid }, confirmText: `Retirer les ${m.warns.length} avertissements de ${m.display} ?`, onDone: reload }) }, "Tout retirer")),
+      m.warns.length
+        ? h("div", { class: "rows" }, m.warns.map((w) => h("div", { class: "row-item" },
+            h("div", { class: "num" }, `#${w.number}`),
+            h("div", { class: "grow" }, h("div", {}, w.reason), h("div", { class: "muted small" }, `par ${w.mod} · ${fmtDate(w.at, true)}`)),
+            h("button", { class: "btn small ghost", onclick: () => quickRun(g, { name: "unwarn", options: { membre: uid, numero: w.number }, confirmText: `Retirer l'avertissement n°${w.number} ?`, onDone: reload }) }, "Retirer"))))
+        : h("p", { class: "muted m0" }, "Aucun avertissement. 👍"));
+
+    const progressCard = h("div", { class: "card" },
+      h("h2", {}, "📈 Niveau & 💰 argent"),
+      h("div", { class: "level-line" }, h("strong", {}, `Niveau ${m.level.level}`), h("span", { class: "muted" }, m.level.rank ? ` · ${m.level.rank}ᵉ du serveur` : ""), h("span", { class: "muted right" }, `${fr(m.level.current)} / ${fr(m.level.needed)} XP`)),
+      (() => { const bar = h("div", { class: "xp-fill" }); bar.style.width = `${xpPct}%`; return h("div", { class: "xp-bar", role: "progressbar", "aria-valuenow": xpPct, "aria-valuemin": 0, "aria-valuemax": 100 }, bar); })(),
+      h("div", { class: "mini-stats mt12" },
+        h("div", {}, h("div", { class: "muted small" }, "Porte-monnaie"), h("strong", {}, money(m.economy.wallet))),
+        h("div", {}, h("div", { class: "muted small" }, "Banque"), h("strong", {}, money(m.economy.bank))),
+        h("div", {}, h("div", { class: "muted small" }, "Messages"), h("strong", {}, fr(m.activity.messages))),
+        h("div", {}, h("div", { class: "muted small" }, "En vocal"), h("strong", {}, fmtDuration(m.activity.voiceMs) || "0 min"))),
+      m.inGuild && h("div", { class: "actions mt12" },
+        h("button", { class: "btn small", onclick: () => cmd({ name: "eco", sub: "donner", preset: base, title: `Donner de l'argent à ${m.display}` }) }, "➕ Donner de l'argent"),
+        h("button", { class: "btn small", onclick: () => cmd({ name: "eco", sub: "enlever", preset: base, title: `Retirer de l'argent à ${m.display}` }) }, "➖ Retirer de l'argent"),
+        h("button", { class: "btn small", onclick: () => cmd({ name: "niveaux", sub: "xp", preset: base, title: `Modifier l'XP de ${m.display}`, desc: "« ajouter » ajoute (ou retire, avec un nombre négatif) de l'XP ; « niveau » fixe directement le niveau." }) }, "✏️ Modifier l'XP")));
+
+    root.replaceChildren(
+      h("a", { class: "back", href: `#/serveurs/${g.id}/membres` }, "← Membres"),
+      h("div", { class: "card profile-head mt12" },
+        avatar(m.avatar, "avatar lg"),
+        h("div", { class: "grow" },
+          h("h2", { class: "m0" }, m.display),
+          h("div", { class: "muted" }, `${m.name} · ID ${m.id}`),
+          h("div", { class: "meta mt8" }, badges),
+          h("div", { class: "muted small mt8" }, `Compte créé le ${fmtDate(m.createdAt)}${m.joinedAt ? ` · arrivé sur le serveur le ${fmtDate(m.joinedAt)}` : ""}`),
+          m.banned?.reason ? h("div", { class: "muted small" }, `Raison du ban : ${m.banned.reason}`) : null),
+        h("div", { class: "profile-actions" }, actions, noPerm)),
+      h("div", { class: "grid two mt14" }, progressCard, warnsCard),
+      h("div", { class: "mt14" }, rolesCard)
+    );
+  };
+  load();
+  return root;
+}
+
+/* ======================================================================
+ * Onglet « Modération » : sanctions automatiques, avertis, bannis, outils
+ * ====================================================================== */
+function tabModeration(g) {
+  const root = h("div", {}, h("div", { class: "skeleton" }));
+  const load = async () => {
+    const d = await api(`/api/guilds/${g.id}/moderation`).catch((e) => ({ error: e.message }));
+    if (d.error) return root.replaceChildren(h("div", { class: "card" }, empty("😕", d.error)));
+    const reload = () => load();
+    const tools = h("div", { class: "card" },
+      h("h2", {}, "🧰 Outils rapides"),
+      h("div", { class: "actions" },
+        h("button", { class: "btn", onclick: () => commandDialog(g, { name: "clear", title: "Supprimer des messages", desc: "Les messages sont supprimés dans le salon choisi en bas." }) }, "🧹 Supprimer des messages"),
+        h("button", { class: "btn", onclick: () => commandDialog(g, { name: "lock", title: "Verrouiller un salon" }) }, "🔒 Verrouiller un salon"),
+        h("button", { class: "btn", onclick: () => commandDialog(g, { name: "unlock", title: "Déverrouiller un salon" }) }, "🔓 Déverrouiller un salon"),
+        h("button", { class: "btn", onclick: () => commandDialog(g, { name: "roleall", title: "Donner un rôle à tout le monde" }) }, "👥 Rôle pour tous")));
+
+    const sanctions = h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, "⚖️ Sanctions automatiques"), d.sanctionsAreDefault ? h("span", { class: "pill" }, "Par défaut") : null),
+      h("p", { class: "muted" }, "Quand un membre atteint ce nombre d'avertissements, le bot applique la sanction."),
+      d.sanctions.length
+        ? h("div", { class: "rows" }, d.sanctions.map((s) => h("div", { class: "row-item" },
+            h("div", { class: "num" }, s.count),
+            h("div", { class: "grow" }, `avertissement${s.count > 1 ? "s" : ""} → `, h("strong", {}, `${ACTION_LABEL[s.action] || s.action}${s.duration ? ` ${fmtDuration(s.duration)}` : ""}`)),
+            h("button", { class: "btn small ghost", onclick: () => quickRun(g, { name: "sanctions", sub: "retirer", options: { avertissements: s.count }, confirmText: `Supprimer le palier à ${s.count} avertissements ?`, onDone: reload }) }, "Supprimer"))))
+        : h("p", { class: "muted" }, "Aucune sanction automatique."),
+      h("div", { class: "actions mt12" },
+        h("button", { class: "btn primary small", onclick: () => commandDialog(g, { name: "sanctions", sub: "definir", title: "Ajouter ou modifier un palier", desc: "Pour un mute, indique la durée : 10m, 1h, 1j…", onDone: reload }) }, "➕ Ajouter un palier"),
+        !d.sanctionsAreDefault && h("button", { class: "btn small", onclick: () => quickRun(g, { name: "sanctions", sub: "defaut", confirmText: "Revenir aux paliers par défaut (3 → mute 1h, 5 → kick, 7 → ban) ?", onDone: reload }) }, "↺ Paliers par défaut")));
+
+    const warned = h("div", { class: "card" },
+      h("h2", {}, `⚠️ Membres avertis (${d.warned.length})`),
+      d.warned.length
+        ? h("div", { class: "rows" }, d.warned.map((w) => h("a", { class: "row-item link", href: `#/serveurs/${g.id}/membres/${w.id}` },
+            avatar(w.user?.avatar, "avatar sm"),
+            h("div", { class: "grow" }, h("div", { class: "bold" }, w.user?.name ?? w.id), h("div", { class: "muted small" }, `Dernier : ${w.lastReason} · ${fmtDate(w.last)}`)),
+            h("span", { class: "pill warn" }, `${w.count}`))))
+        : h("p", { class: "muted m0" }, "Personne n'a d'avertissement. 🎉"));
+
+    const bans = h("div", { class: "card" },
+      h("h2", {}, d.bans ? `🔨 Bannis (${d.bans.length})` : "🔨 Bannis"),
+      d.bans === null
+        ? h("p", { class: "muted m0" }, "Le bot n'a pas la permission de voir les bannissements.")
+        : d.bans.length
+          ? h("div", { class: "rows scroll" }, d.bans.map((b) => h("div", { class: "row-item" },
+              avatar(b.avatar, "avatar sm"),
+              h("div", { class: "grow" }, h("a", { class: "bold", href: `#/serveurs/${g.id}/membres/${b.id}` }, b.name), h("div", { class: "muted small" }, b.reason || "Sans raison")),
+              h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "unban", preset: { utilisateur: b.id }, title: `Débannir ${b.name}`, onDone: reload }) }, "Débannir"))))
+          : h("p", { class: "muted m0" }, "Personne n'est banni."));
+
+    root.replaceChildren(tools, h("div", { class: "grid two mt14" }, sanctions, warned), h("div", { class: "mt14" }, bans));
+  };
+  load();
+  return root;
+}
+
+/* ======================================================================
+ * Niveaux & économie : récompenses, boutique, classements
+ * ====================================================================== */
+function progressionCards(g) {
+  const root = h("div", { class: "mt14" }, h("div", { class: "skeleton" }));
+  const load = async () => {
+    const d = await api(`/api/guilds/${g.id}/progression`).catch((e) => ({ error: e.message }));
+    if (d.error) return root.replaceChildren(h("div", { class: "card" }, empty("😕", d.error)));
+    const reload = () => load();
+    const roleChip = (r) => {
+      const dot = h("span", { class: "role-dot" });
+      if (r.color) dot.style.background = r.color;
+      return h("span", { class: "role-name" }, dot, r.name);
+    };
+    const rewards = h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, "🎁 Récompenses de niveau"),
+        h("button", { class: "btn small primary", onclick: () => commandDialog(g, { name: "niveaux", sub: "recompense", title: "Ajouter une récompense", desc: "Le membre reçoit ce rôle en atteignant le niveau.", onDone: reload }) }, "➕ Ajouter")),
+      d.rewards.length
+        ? h("div", { class: "rows" }, d.rewards.map((r) => h("div", { class: "row-item" },
+            h("div", { class: "num" }, `Niv. ${r.level}`), h("div", { class: "grow" }, roleChip(r.role)),
+            h("button", { class: "btn small ghost", onclick: () => quickRun(g, { name: "niveaux", sub: "recompense", options: { niveau: r.level }, confirmText: `Supprimer la récompense du niveau ${r.level} ?`, onDone: reload }) }, "Supprimer"))))
+        : h("p", { class: "muted m0" }, "Aucune récompense."));
+    const shop = h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, "🛒 Boutique"),
+        h("button", { class: "btn small primary", onclick: () => commandDialog(g, { name: "boutique", sub: "ajouter", title: "Mettre un rôle en vente", onDone: reload }) }, "➕ Ajouter")),
+      d.shop.length
+        ? h("div", { class: "rows" }, d.shop.map((it) => h("div", { class: "row-item" },
+            h("div", { class: "num" }, `#${it.article}`),
+            h("div", { class: "grow" }, roleChip(it.role), h("div", { class: "muted small" }, `${fr(it.price)} ${d.currency.emoji} ${d.currency.name}${it.description ? ` · ${it.description}` : ""}`)),
+            h("button", { class: "btn small ghost", onclick: () => quickRun(g, { name: "boutique", sub: "enlever", options: { article: it.article }, confirmText: `Retirer l'article n°${it.article} de la boutique ?`, onDone: reload }) }, "Retirer"))))
+        : h("p", { class: "muted m0" }, "La boutique est vide."));
+    const top = (title, list, value) => h("div", { class: "card" }, h("h2", {}, title),
+      list.length
+        ? h("ol", { class: "top-list" }, list.map((x) => h("li", {}, avatar(x.user?.avatar, "avatar tiny"),
+            h("a", { href: `#/serveurs/${g.id}/membres/${x.user?.id}` }, x.user?.name ?? "?"), h("span", { class: "muted right" }, value(x)))))
+        : h("p", { class: "muted m0" }, "Pas encore de données."));
+    root.replaceChildren(
+      h("div", { class: "grid two" }, rewards, shop),
+      h("div", { class: "grid two mt14" },
+        top("🏆 Top niveaux", d.topLevels, (x) => `niv. ${x.level} · ${fr(x.xp)} XP`),
+        top("💰 Top richesse", d.topMoney, (x) => `${fr(x.total)} ${d.currency.emoji}`)));
+  };
+  load();
+  return root;
+}
+
+/* ======================================================================
+ * Onglet « Giveaways & tickets »
+ * ====================================================================== */
+function tabCommunity(g) {
+  const root = h("div", {}, h("div", { class: "skeleton" }));
+  const load = async () => {
+    const d = await api(`/api/guilds/${g.id}/community`).catch((e) => ({ error: e.message }));
+    if (d.error) return root.replaceChildren(h("div", { class: "card" }, empty("😕", d.error)));
+    const reload = () => load();
+    const active = d.giveaways.filter((x) => !x.ended);
+    const ended = d.giveaways.filter((x) => x.ended);
+    const gwRow = (x) => h("div", { class: "row-item" },
+      h("div", { class: "num" }, "🎉"),
+      h("div", { class: "grow" },
+        h("div", { class: "bold" }, x.prize),
+        h("div", { class: "muted small" },
+          x.ended ? `Terminé le ${fmtDate(x.endsAt, true)} · ${x.entrants} participant(s) · ${x.winners.length ? `🏆 ${x.winners.join(", ")}` : "aucun gagnant"}`
+            : `Fin le ${fmtDate(x.endsAt, true)} · ${x.entrants} participant(s) · ${x.winnersCount} gagnant(s)`,
+          x.channel ? ` · #${x.channel} · ` : " · ", h("a", { href: x.url, target: "_blank", rel: "noopener" }, "voir"))),
+      x.ended
+        ? h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "giveaway", sub: "reroll", preset: { message_id: x.messageId }, title: `Relancer le tirage : ${x.prize}`, onDone: reload }) }, "🔁 Relancer le tirage")
+        : h("button", { class: "btn small", onclick: () => quickRun(g, { name: "giveaway", sub: "terminer", options: { message_id: x.messageId }, confirmText: `Terminer maintenant le giveaway « ${x.prize} » et tirer les gagnants ?`, onDone: reload }) }, "⏹ Terminer"));
+    const giveaways = h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, `🎉 Giveaways en cours (${active.length})`),
+        h("button", { class: "btn small primary", onclick: () => commandDialog(g, { name: "giveaway", sub: "lancer", title: "Lancer un giveaway", desc: "Durée : 30m, 2h, 3j… Le giveaway est posté dans le salon de l'option « salon » (ou celui du bas).", onDone: reload }) }, "➕ Lancer un giveaway")),
+      active.length ? h("div", { class: "rows" }, active.map(gwRow)) : h("p", { class: "muted m0" }, "Aucun giveaway en cours."),
+      ended.length ? h("details", { class: "mt12" }, h("summary", {}, `Terminés (${ended.length})`), h("div", { class: "rows mt8" }, ended.map(gwRow))) : null);
+
+    const tickets = h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, `🎫 Tickets ouverts (${d.tickets.length})`),
+        h("div", { class: "actions" },
+          h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "ticket", sub: "config", title: "Configurer les tickets", desc: "Rôle du staff et catégorie où les tickets sont créés." }) }, "⚙️ Configurer"),
+          h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "ticket", sub: "panneau", title: "Poster le panneau de tickets", desc: "Le message avec le bouton « Ouvrir un ticket »." }) }, "📌 Poster le panneau"))),
+      d.tickets.length
+        ? h("div", { class: "rows" }, d.tickets.map((t) => h("div", { class: "row-item" },
+            h("div", { class: "num" }, `n°${t.number}`),
+            h("div", { class: "grow" },
+              h("div", {}, h("strong", {}, t.owner), t.reason ? ` — ${t.reason.slice(0, 120)}` : ""),
+              h("div", { class: "muted small" }, `Ouvert le ${fmtDate(t.openedAt, true)} · `, t.claimedBy ? `pris par ${t.claimedBy}` : h("span", { class: "warn-text" }, "non pris en charge"), " · ", h("a", { href: t.url, target: "_blank", rel: "noopener" }, `#${t.channel}`))),
+            h("button", { class: "btn small danger", onclick: () => commandDialog(g, { name: "ticket", sub: "fermer", fixedChannel: t.channelId, danger: true, confirmLabel: "Fermer le ticket", title: `Fermer le ticket n°${t.number}`, onDone: reload }) }, "Fermer"))))
+        : h("p", { class: "muted m0" }, "Aucun ticket ouvert."));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, tickets));
+  };
+  load();
+  return root;
+}
+
+/* ======================================================================
+ * Statistiques : graphiques en barres (SVG fait main)
+ * ====================================================================== */
+const SERIES = { messages: "#9b85ff", joins: "#338ced", leaves: "#e76624" };
+
+function statsCharts(g) {
+  let days = 30;
+  const body = h("div", {}, h("div", { class: "skeleton" }));
+  const seg = h("div", { class: "seg" });
+  const renderSeg = () => seg.replaceChildren(...[7, 30, 90].map((n) => h("button", { class: days === n ? "active" : "", onclick: () => { days = n; renderSeg(); load(); } }, `${n} j`)));
+  renderSeg();
+  const load = async () => {
+    const d = await api(`/api/guilds/${g.id}/stats?days=${days}`).catch(() => null);
+    if (!d) return body.replaceChildren(empty("😕", "Statistiques indisponibles."));
+    const total = (k) => d.series.reduce((n, x) => n + (x[k] || 0), 0);
+    body.replaceChildren(
+      h("div", { class: "mini-stats" },
+        h("div", {}, h("div", { class: "muted small" }, "Messages"), h("strong", {}, fr(total("messages")))),
+        h("div", {}, h("div", { class: "muted small" }, "Arrivées"), h("strong", {}, fr(total("joins")))),
+        h("div", {}, h("div", { class: "muted small" }, "Départs"), h("strong", {}, fr(total("leaves")))),
+        h("div", {}, h("div", { class: "muted small" }, "Solde"), h("strong", {}, `${total("joins") - total("leaves") >= 0 ? "+" : ""}${fr(total("joins") - total("leaves"))}`))),
+      h("div", { class: "chart-title mt14" }, "Messages par jour"),
+      barChart(d.series, [{ key: "messages", label: "Messages", color: SERIES.messages }]),
+      h("div", { class: "chart-title mt14" }, "Arrivées et départs par jour"),
+      h("div", { class: "legend" }, legendItem("Arrivées", SERIES.joins), legendItem("Départs", SERIES.leaves)),
+      barChart(d.series, [{ key: "joins", label: "Arrivées", color: SERIES.joins }, { key: "leaves", label: "Départs", color: SERIES.leaves }]),
+      h("details", { class: "mt12" }, h("summary", {}, "Voir le tableau"), statsTable(d.series)),
+      h("p", { class: "help mt8 mb0" }, d.since ? `Données enregistrées par le panneau depuis le ${fmtDate(d.since)}.` : "Le panneau commence à compter à partir de maintenant : reviens dans quelques jours.")
+    );
+  };
+  load();
+  return h("div", { class: "card mb14" }, h("div", { class: "card-head" }, h("h2", {}, "📊 Activité du serveur"), seg), body);
+}
+const legendItem = (label, color) => {
+  const sw = h("span", { class: "legend-swatch" });
+  sw.style.background = color;
+  return h("span", { class: "legend-item" }, sw, label);
+};
+function statsTable(series) {
+  return h("div", { class: "table-wrap" }, h("table", { class: "data-table" },
+    h("thead", {}, h("tr", {}, h("th", {}, "Jour"), h("th", {}, "Messages"), h("th", {}, "Arrivées"), h("th", {}, "Départs"), h("th", {}, "Membres"))),
+    h("tbody", {}, [...series].reverse().map((x) => h("tr", {}, h("td", {}, fmtDate(x.day)), h("td", {}, fr(x.messages)), h("td", {}, fr(x.joins)), h("td", {}, fr(x.leaves)), h("td", {}, x.members == null ? "—" : fr(x.members)))))));
+}
+
+const SVGNS = "http://www.w3.org/2000/svg";
+function s(tag, attrs = {}, ...children) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) el.setAttribute(k, v);
+  for (const c of children) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+function niceMax(v) {
+  if (v <= 4) return 4;
+  const p = 10 ** Math.floor(Math.log10(v));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+/** Barres verticales : une série, ou plusieurs côte à côte. Survol = info-bulle. */
+function barChart(series, defs) {
+  const W = 720, H = 190, padL = 36, padR = 8, padT = 10, padB = 24;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const max = niceMax(Math.max(1, ...series.flatMap((x) => defs.map((d) => x[d.key] || 0))));
+  const band = innerW / series.length;
+  const gap = 2;
+  const groupW = Math.max(2, band * 0.72);
+  const barW = Math.max(1.5, (groupW - gap * (defs.length - 1)) / defs.length);
+  const y = (v) => padT + innerH - (v / max) * innerH;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": defs.map((d) => d.label).join(" et ") + " par jour" });
+  // Grille discrète
+  for (const t of [0, 0.5, 1]) {
+    const v = Math.round(max * t);
+    svg.append(s("line", { x1: padL, x2: W - padR, y1: y(v), y2: y(v), class: t === 0 ? "axis" : "gridline" }), s("text", { x: padL - 6, y: y(v) + 4, class: "tick", "text-anchor": "end" }, fr(v)));
+  }
+  const step = Math.ceil(series.length / 7);
+  series.forEach((x, i) => {
+    const x0 = padL + i * band + (band - groupW) / 2;
+    defs.forEach((d, j) => {
+      const v = x[d.key] || 0;
+      if (!v) return;
+      const bx = x0 + j * (barW + gap), top = y(v), bh = padT + innerH - top;
+      const r = Math.min(4, barW / 2, bh);
+      // Coins arrondis en haut seulement, posés sur la ligne de base
+      svg.append(s("path", { d: `M${bx},${top + bh}V${top + r}Q${bx},${top} ${bx + r},${top}H${bx + barW - r}Q${bx + barW},${top} ${bx + barW},${top + r}V${top + bh}Z`, fill: d.color }));
+    });
+    if (i % step === 0 || i === series.length - 1) {
+      const [, mo, da] = x.day.split("-");
+      svg.append(s("text", { x: padL + i * band + band / 2, y: H - 6, class: "tick", "text-anchor": "middle" }, `${da}/${mo}`));
+    }
+  });
+  // Zones de survol (plus larges que les barres)
+  const wrap = h("div", { class: "chart-wrap" });
+  const tip = h("div", { class: "chart-tip hidden" });
+  const hover = s("rect", { class: "hover-band", y: padT, height: innerH, width: band, x: 0, visibility: "hidden" });
+  svg.insertBefore(hover, svg.firstChild);
+  series.forEach((x, i) => {
+    const hit = s("rect", { x: padL + i * band, y: padT, width: band, height: innerH, fill: "transparent" });
+    hit.addEventListener("mouseenter", () => {
+      hover.setAttribute("x", padL + i * band);
+      hover.setAttribute("visibility", "visible");
+      tip.replaceChildren(h("div", { class: "bold" }, fmtDate(x.day)), ...defs.map((d) => h("div", {}, legendItem(`${d.label} : ${fr(x[d.key] || 0)}`, d.color))));
+      tip.classList.remove("hidden");
+      const pct = (padL + i * band + band / 2) / W;
+      tip.style.left = `${pct * 100}%`;
+      tip.classList.toggle("left", pct > 0.7);
+    });
+    svg.append(hit);
+  });
+  svg.addEventListener("mouseleave", () => { tip.classList.add("hidden"); hover.setAttribute("visibility", "hidden"); });
+  wrap.append(svg, tip);
+  return wrap;
+}
+
+/* ======================================================================
+ * Page « Historique »
+ * ====================================================================== */
+async function pageHistory() {
+  const guilds = await api("/api/guilds");
+  const filter = h("select", {}, h("option", { value: "" }, "Tous les serveurs"), guilds.map((x) => h("option", { value: x.id }, x.name)));
+  const list = h("div", { class: "card" }, h("div", { class: "skeleton" }));
+  const load = async () => {
+    const items = await api(`/api/history?limit=300${filter.value ? `&guild=${filter.value}` : ""}`);
+    list.replaceChildren(...(items.length
+      ? [h("div", { class: "rows" }, items.map((e) => h("div", { class: `row-item ${e.error ? "is-error" : ""}` },
+          h("div", { class: "time-col" }, h("div", {}, new Date(e.t).toLocaleDateString("fr-FR")), h("div", { class: "muted small" }, new Date(e.t).toLocaleTimeString("fr-FR"))),
+          h("div", { class: "grow" }, h("div", {}, e.action), h("div", { class: "muted small" }, [e.guild, e.ip ? `IP ${e.ip}` : null].filter(Boolean).join(" · "))))))]
+      : [empty("📜", "Aucune action enregistrée pour l'instant.")]));
+  };
+  filter.addEventListener("change", load);
+  show(pageHead("Historique", "Toutes les actions faites depuis le site (les 2 000 dernières), même après un redémarrage.", h("div", { class: "select-w" }, filter)), list);
+  await load();
+}
+
+/* ======================================================================
+ * Page « Sauvegarde »
+ * ====================================================================== */
+async function pageBackup() {
+  const dl = h("button", { class: "btn primary" }, "⬇️ Télécharger une sauvegarde");
+  dl.addEventListener("click", () => act(dl, async () => {
+    const res = await fetch("/api/backup", { headers: { "X-Panel": "1" }, credentials: "same-origin" });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Erreur ${res.status}`);
+    const blob = await res.blob();
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "sauvegarde-bot.json";
+    const a = h("a", { href: URL.createObjectURL(blob), download: name });
+    document.body.append(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }, "Sauvegarde téléchargée ✅"));
+
+  const file = h("input", { type: "file", accept: ".json,application/json" });
+  const info = h("div", { class: "help mt8 mb0" });
+  const restore = h("button", { class: "btn danger", disabled: true }, "♻️ Restaurer cette sauvegarde");
+  let backup = null;
+  file.addEventListener("change", async () => {
+    backup = null;
+    restore.disabled = true;
+    info.textContent = "";
+    const f = file.files[0];
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (data.format !== "discord-bot-backup") throw new Error("Ce fichier n'est pas une sauvegarde du bot.");
+      backup = data;
+      restore.disabled = false;
+      info.textContent = `Sauvegarde du ${fmtDate(data.createdAt, true)} · ${Object.keys(data.files).length} fichier(s).`;
+    } catch (e) {
+      info.textContent = `❌ ${e.message.includes("JSON") ? "Fichier illisible." : e.message}`;
+    }
+  });
+  restore.addEventListener("click", async () => {
+    if (!backup || !confirm("Remplacer TOUTES les données actuelles du bot par cette sauvegarde ? Le bot va redémarrer.")) return;
+    try {
+      await act(restore, () => api("/api/restore", backup), null);
+      show(h("div", { class: "card" }, empty("♻️", "Sauvegarde envoyée. Le bot redémarre pour l'appliquer…"), h("p", { class: "help center" }, "Sur Render, il est relancé tout seul (environ 1 minute). Sur ton PC, relance-le à la main.")));
+      waitForRestart();
+    } catch {}
+  });
+
+  show(
+    pageHead("Sauvegarde", "Garde une copie de toutes les données du bot : configuration des serveurs, niveaux, économie, avertissements, giveaways, tickets…"),
+    h("div", { class: "grid two" },
+      h("div", { class: "card" }, h("h2", {}, "⬇️ Sauvegarder"), h("p", { class: "muted" }, "Télécharge un fichier avec toutes les données. Fais-le régulièrement, et avant chaque grosse modification."), dl,
+        h("p", { class: "help mt12 mb0" }, "Le mot de passe du panneau et les connexions ne sont jamais inclus.")),
+      h("div", { class: "card" }, h("h2", {}, "♻️ Restaurer"), h("p", { class: "muted" }, "Remplace les données actuelles par celles d'une sauvegarde. Le bot redémarre pour l'appliquer."), field("Fichier de sauvegarde", file), info, h("div", { class: "mt12" }, restore)))
+  );
+}
+async function waitForRestart() {
+  live.close();
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 5000));
+    try {
+      const s = await api("/api/status");
+      if (s.online) {
+        toast("Le bot est de retour ✅");
+        live.connect();
+        location.hash = "#/";
+        return router();
+      }
+    } catch {}
+  }
+}
+
+start();

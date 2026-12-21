@@ -10,18 +10,28 @@ Ton bot Discord, avec un **panneau web** pour le gérer à distance depuis ton n
 |---|---|
 | 📊 **Tableau de bord** | Voir si le bot est en ligne, sa latence, son nombre de serveurs et de membres, sa mémoire. Recharger les commandes slash. Arrêter le bot. |
 | 🌐 **Serveurs** | Rechercher un serveur, puis pour chacun : |
+| ↳ 📋 Infos | **Graphiques** des messages, arrivées et départs par jour (7, 30 ou 90 jours), statistiques, faire quitter le serveur au bot. |
+| ↳ 👥 Membres | Rechercher un membre (pseudo ou ID) et ouvrir **sa fiche** : rôles, avertissements, niveau, argent, activité, date d'arrivée. Boutons pour avertir, mute, unmute, expulser, bannir, débannir, retirer un avertissement, donner ou retirer un rôle, de l'argent ou de l'XP. |
+| ↳ 🔨 Modération | **Sanctions automatiques** (ex. 3 avertissements → mute 1 h), liste des membres avertis, **liste des bannis** avec bouton Débannir, outils rapides (`/clear`, `/lock`…). |
+| ↳ 🎉 Giveaways & tickets | Giveaways en cours et terminés (terminer, relancer le tirage, en lancer un), **tickets ouverts** (fermer), configuration des tickets. |
 | ↳ ⌨️ Commandes | **Exécuter toutes les commandes slash du bot** (`/warn`, `/ban`, `/clear`, `/lock`, `/giveaway`, `/say`, `/eco`…) comme si tu les tapais sur Discord. |
 | ↳ 🛡️ Protections | Activer ou désactiver l'anti-raid, l'anti-nuke, l'anti-lien, l'anti-spam et l'anti-insulte. Gérer la liste blanche et les mots interdits. |
 | ↳ 📜 Logs | Choisir le salon de chaque type de logs. |
 | ↳ 👋 Arrivées / départs | Activer les messages, choisir le salon, modifier le texte, le titre et la couleur de l'image. |
-| ↳ 📈 Niveaux & économie | Annonces de niveau, nom et emoji de la monnaie, activer ou désactiver `/voler`. |
+| ↳ 📈 Niveaux & économie | Annonces de niveau, nom et emoji de la monnaie, `/voler`, **récompenses de niveau** (rôles), **boutique**, classements niveaux et richesse. |
 | ↳ ✉️ Envoyer un message | Faire parler le bot dans un salon, en texte simple ou en embed, avec un aperçu façon Discord en direct. |
-| ↳ 📋 Infos | Statistiques du serveur, faire quitter le serveur au bot. |
 | 🎭 **Statut du bot** | Choisir un statut fixe (En ligne, Inactif, Ne pas déranger) et une activité, ou revenir au statut automatique. |
 | 🖥️ **Console** | Voir en direct ce que le bot écrit dans sa console, avec filtres (alertes, erreurs, actions du panneau), recherche et pause. |
+| 📜 **Historique** | Toutes les actions faites depuis le site (qui, quoi, quand, sur quel serveur). Gardé même après un redémarrage. |
+| 💾 **Sauvegarde** | Télécharger une copie de toutes les données du bot, ou restaurer une sauvegarde (le bot redémarre pour l'appliquer). |
+
+Le statut du bot et la console se mettent à jour **en temps réel**. La connexion au panneau reste valable 7 jours, même si le bot redémarre.
 
 <details><summary>Plus de captures</summary>
 
+![Fiche d'un membre](docs/membre.png)
+![Statistiques du serveur](docs/statistiques.png)
+![Modération](docs/moderation.png)
 ![Commandes depuis le site](docs/commandes.png)
 ![Protections](docs/protections.png)
 ![Envoyer un message, avec aperçu en direct](docs/message.png)
@@ -37,7 +47,7 @@ Dans un serveur, ouvre l'onglet **⌨️ Commandes**, choisis une commande, remp
 - la commande est exécutée **au nom du propriétaire du serveur**. Pour qu'elle le soit à ton nom, ajoute `PANEL_DISCORD_ID=ton_id_discord` dans les variables d'environnement. Pour copier ton ID : Discord → Paramètres → Avancés → Mode développeur, puis clic droit sur ton pseudo → Copier l'identifiant.
 
 Ce qui ne marche pas depuis le site :
-- `/ticket` : la commande ouvre un formulaire Discord ;
+- `/ticket` (ouvrir un ticket) : la commande ouvre un formulaire Discord. Fermer un ticket marche depuis l'onglet 🎉 ;
 - les options qui demandent un **fichier**, comme une image de fond.
 
 Pour ces deux cas, utilise Discord directement.
@@ -70,6 +80,12 @@ Les réglages sont ceux que tu changes déjà avec les commandes slash : modifie
    - sur ton PC : http://localhost:3000
    - sur un hébergeur : `http://ADRESSE_DU_SERVEUR:PORT`. L'adresse et le port sont affichés dans le tableau de bord de ton hébergeur, souvent sous « Network » ou « Allocations ».
 
+## Garder les données sur Render
+
+Sur Render, le disque est effacé à chaque redéploiement : la config des serveurs, les niveaux, l'économie, les statistiques et l'historique seraient perdus. Deux solutions :
+- ajouter un **Disk** au service (Render → ton service → **Disks** → Add Disk), avec comme *Mount Path* `/opt/render/project/src/data` ;
+- ou télécharger une **sauvegarde** depuis la page 💾 avant chaque mise à jour, et la restaurer ensuite.
+
 ## Le port
 
 Le panneau choisit le port dans cet ordre : `PANEL_PORT`, puis `SERVER_PORT` (hébergeurs Pterodactyl), puis `PORT` (Railway, Render…), puis `3000` par défaut.
@@ -95,7 +111,11 @@ Le script ajoute les quelques lignes qui chargent le panneau. Avec `--sans-token
 
 ```
 index.js                 le bot (avec les lignes qui chargent le panneau)
-panel/server.js          le serveur du panneau (l'API, la connexion par mot de passe)
+panel/server.js          le serveur du panneau (l'API, la connexion par mot de passe, le temps réel)
+panel/features.js        membres, modération, giveaways, tickets, statistiques, sauvegarde
+panel/commands-runner.js lance les vraies commandes slash du bot depuis le site
+panel/storage.js         fichiers du panneau : connexions, historique, statistiques
+panel/backup.js          création et restauration des sauvegardes
 panel/public/            la page web (HTML, CSS, JavaScript)
 outils/ajouter-panel.js  branche le panneau sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
