@@ -1591,9 +1591,26 @@ function tabCommunity(g) {
       x.ended
         ? h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "giveaway", sub: "reroll", preset: { message_id: x.messageId }, title: `Relancer le tirage : ${x.prize}`, onDone: reload }) }, "🔁 Relancer le tirage")
         : h("button", { class: "btn small", onclick: () => quickRun(g, { name: "giveaway", sub: "terminer", options: { message_id: x.messageId }, confirmText: `Terminer maintenant le giveaway « ${x.prize} » et tirer les gagnants ?`, onDone: reload }) }, "⏹ Terminer"));
+    // Qui peut lancer des giveaways (rôle uhq par défaut)
+    const gwRoleBox = h("div", { class: "gw-role" });
+    const renderGwRole = (r) => {
+      if (!r.available) return gwRoleBox.remove();
+      const sel = h("select", {}, h("option", { value: "" }, `Automatique (rôle « ${r.defaultName} »)`), g.roles.filter((x) => !x.managed).map((x) => h("option", { value: x.id, selected: r.custom && x.id === r.roleId }, `@${x.name}`)));
+      sel.addEventListener("change", async () => {
+        const res = await act(null, () => api(`/api/guilds/${g.id}/giveaway-role`, { roleId: sel.value }), "Enregistré ✅").catch(() => null);
+        if (res) renderGwRole(res);
+      });
+      gwRoleBox.replaceChildren(
+        h("span", {}, "🔒 Qui peut lancer un giveaway : ",
+          r.roleName ? h("strong", {}, `@${r.roleName}`) : h("span", { class: "warn-text" }, `aucun rôle « ${r.defaultName} » trouvé → « Gérer le serveur »`),
+          h("span", { class: "muted small" }, " (et le propriétaire)")),
+        sel);
+    };
+    api(`/api/guilds/${g.id}/giveaway-role`).then(renderGwRole).catch(() => gwRoleBox.remove());
     const giveaways = h("div", { class: "card" },
       h("div", { class: "card-head" }, h("h2", {}, `🎉 Giveaways en cours (${active.length})`),
         h("button", { class: "btn small primary", onclick: () => commandDialog(g, { name: "giveaway", sub: "lancer", title: "Lancer un giveaway", desc: "Durée : 30m, 2h, 3j… Le giveaway est posté dans le salon de l'option « salon » (ou celui du bas).", onDone: reload }) }, "➕ Lancer un giveaway")),
+      gwRoleBox,
       active.length ? h("div", { class: "rows" }, active.map(gwRow)) : h("p", { class: "muted m0" }, "Aucun giveaway en cours."),
       ended.length ? h("details", { class: "mt12" }, h("summary", {}, `Terminés (${ended.length})`), h("div", { class: "rows mt8" }, ended.map(gwRow))) : null);
 

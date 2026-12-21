@@ -92,6 +92,15 @@ La commande **`/classementvocal`** affiche le top 10 des membres qui ont passé 
 
 - Les données sont dans `data/weekly-voice.json`. Le module est dans `extensions/classement-vocal.js`, avec l'image `extensions/assets/classement-vocal.jpg`.
 
+## Giveaways réservés au rôle uhq
+
+- Seuls les membres qui ont le rôle **uhq** peuvent lancer un giveaway (`/giveaway lancer`). Les autres reçoivent « 🔒 Seuls les membres qui ont le rôle @uhq peuvent lancer un giveaway ».
+- Le bot trouve tout seul le rôle qui s'appelle « uhq » (peu importe les majuscules ou les emojis). Pour en choisir un autre : `/giveawayrole role:@…`, ou sur le site (onglet 🎉 Giveaways & tickets, en haut de la carte Giveaways).
+- Le propriétaire du serveur peut toujours lancer un giveaway, et donc le site aussi.
+- Terminer, relancer le tirage ou voir la liste : rôle uhq **ou** permission « Gérer le serveur ».
+- `/giveaway` est maintenant visible par tout le monde dans Discord : c'est le bot qui vérifie le rôle.
+- S'il n'existe aucun rôle uhq, l'ancienne règle s'applique : il faut la permission « Gérer le serveur ».
+
 ## Drops
 
 Un drop, c'est un lot que **le premier qui clique** gagne. **Une seule personne** peut le récupérer.
@@ -203,7 +212,7 @@ panel/storage.js         fichiers du panneau : connexions, historique, statistiq
 panel/backup.js          création et restauration des sauvegardes
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

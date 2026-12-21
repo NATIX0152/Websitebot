@@ -769,6 +769,23 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return { ...r, ...ext.summary(g) };
   }, { describe: ({ result }) => `Rôle soutien vérifié : ${result.added} donné(s), ${result.removed} retiré(s)` });
 
+  /* ---------- Rôle qui peut lancer des giveaways ---------- */
+  const gwRoleExt = () => (extensions || []).find((e) => e.giveawayRole)?.giveawayRole;
+  route("GET", "/api/guilds/:id/giveaway-role", ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = gwRoleExt();
+    return ext ? { available: true, ...ext.get(g) } : { available: false };
+  });
+  route("POST", "/api/guilds/:id/giveaway-role", ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = gwRoleExt();
+    if (!ext) throw new HttpError(503, "Extension absente du bot");
+    const roleId = body.roleId ? snowflake(body.roleId, "Rôle") : null;
+    if (roleId && !g.roles.cache.has(roleId)) throw bad("Rôle introuvable");
+    ext.set(g, roleId);
+    return { available: true, ...ext.get(g) };
+  }, { describe: ({ result }) => `Giveaways réservés à ${result?.roleName ? `@${result.roleName}` : "« Gérer le serveur »"}` });
+
   /* ---------- Avis des tickets ---------- */
   const avisExt = () => (extensions || []).find((e) => e.avis);
   route("GET", "/api/guilds/:id/avis", async ({ params }) => {

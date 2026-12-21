@@ -152,8 +152,12 @@ var extensions = [];
     }
   }
   if (!extensions.length) return;
+  // Une extension peut modifier une commande du bot (ex. qui peut la voir)…
+  for (const ext of extensions) ext.patchDefinitions?.(commands.definitions);
   const handle = commands.handle;
-  commands.handle = (interaction) => {
+  commands.handle = async (interaction) => {
+    // … ou bloquer une commande avant qu'elle s'exécute (ex. /giveaway réservé au rôle uhq)
+    for (const ext of extensions) if (ext.guard && (await ext.guard(interaction)) === false) return;
     const ext = extensions.find((e) => e.handles(interaction.commandName));
     return ext ? ext.handle(interaction) : handle(interaction);
   };

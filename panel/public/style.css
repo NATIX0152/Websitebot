@@ -610,3 +610,5 @@ details > summary:hover { color: var(--text); }
 .dhead.dh3 { font-size: 1.08em; }
 .check { padding-bottom: 10px; }
 .nowrap { white-space: nowrap; }
+.gw-role { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 12px; border-radius: 10px; background: var(--panel-2); font-size: 14px; }
+.gw-role select { width: auto; min-width: 220px; }
