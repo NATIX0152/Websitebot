@@ -164,7 +164,7 @@ const snowflake = (v, name = "ID") => {
   return v;
 };
 
-module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir, commands, ui, flush, login, shutdown, resume }) {
+module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir, commands, ui, flush, login, shutdown, resume, weeklyboard, extensions }) {
   const { ChannelType, ActivityType, EmbedBuilder, PermissionFlagsBits } = discord;
   const ACTIVITY_TYPES = {
     joue: ActivityType.Playing,
@@ -567,6 +567,31 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
   });
 
   /* ---------- Pages ajoutées (membres, modération, sauvegarde…) ---------- */
+  /* ---------- Classements (images) ---------- */
+  const BOARDS = {
+    messages: { command: "classementmessage", render: (g) => weeklyboard?.render(g), top: (g) => weeklyboard?.top(g.id, 10) },
+    vocal: (() => {
+      const ext = (extensions || []).find((e) => e.handles?.("classementvocal"));
+      return ext && { command: "classementvocal", render: (g) => ext.render(g), top: (g) => ext.top(g.id, 10) };
+    })(),
+  };
+  route("GET", "/api/guilds/:id/leaderboards", async ({ params }) => {
+    const g = getGuild(params.id);
+    const out = {};
+    for (const [key, b] of Object.entries(BOARDS)) {
+      if (!b) continue;
+      let image = null;
+      try {
+        const buf = await b.render(g);
+        if (buf) image = `data:image/jpeg;base64,${Buffer.from(buf).toString("base64")}`;
+      } catch (err) {
+        console.error(`[Panneau] Classement ${key} :`, err.message);
+      }
+      out[key] = { command: b.command, image, count: (b.top(g) || []).length };
+    }
+    return out;
+  });
+
   registerFeatures({ route, client, store, storage, getGuild, userInfo, bad, HttpError, dataDir, flushBot: flush, snowflake });
 
   /* ---------- Historique des actions ---------- */

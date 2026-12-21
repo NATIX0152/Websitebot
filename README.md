@@ -13,6 +13,7 @@ Ton bot Discord, avec un **panneau web** pour le gérer à distance depuis ton n
 | ↳ 📋 Infos | **Graphiques** des messages, arrivées et départs par jour (7, 30 ou 90 jours), statistiques, faire quitter le serveur au bot. |
 | ↳ 👥 Membres | Rechercher un membre (pseudo ou ID) et ouvrir **sa fiche** : rôles, avertissements, niveau, argent, activité, date d'arrivée. Boutons pour avertir, mute, unmute, expulser, bannir, débannir, retirer un avertissement, donner ou retirer un rôle, de l'argent ou de l'XP. |
 | ↳ 🔨 Modération | **Sanctions automatiques** (ex. 3 avertissements → mute 1 h), liste des membres avertis, **liste des bannis** avec bouton Débannir, outils rapides (`/clear`, `/lock`…). |
+| ↳ 🏆 Classements | Voir en direct les images de `/classementmessage` et `/classementvocal`, les télécharger ou les **publier** dans un salon. |
 | ↳ 🎉 Giveaways & tickets | Giveaways en cours et terminés (terminer, relancer le tirage, en lancer un), **tickets ouverts** (fermer), configuration des tickets. |
 | ↳ ⌨️ Commandes | **Exécuter toutes les commandes slash du bot** (`/warn`, `/ban`, `/clear`, `/lock`, `/giveaway`, `/say`, `/eco`…) comme si tu les tapais sur Discord. |
 | ↳ 🛡️ Protections | Activer ou désactiver l'anti-raid, l'anti-nuke, l'anti-lien, l'anti-spam et l'anti-insulte. Gérer la liste blanche et les mots interdits. |
@@ -43,6 +44,7 @@ Le statut du bot et la console se mettent à jour **en temps réel**. La connexi
 Dans un serveur, ouvre l'onglet **⌨️ Commandes**, choisis une commande, remplis les options puis clique sur **Exécuter** :
 - le site lance **la vraie commande du bot** : mêmes vérifications, mêmes logs, mêmes sanctions automatiques que sur Discord ;
 - **les réponses privées** (celles que toi seul verrais sur Discord) s'affichent dans le site ;
+- **les images** des commandes (carte `/rang`, classements…) s'affichent aussi dans le site ;
 - **les réponses publiques** sont postées dans le salon choisi dans « Salon où la commande est tapée » ;
 - la commande est exécutée **au nom du propriétaire du serveur**. Pour qu'elle le soit à ton nom, ajoute `PANEL_DISCORD_ID=ton_id_discord` dans les variables d'environnement. Pour copier ton ID : Discord → Paramètres → Avancés → Mode développeur, puis clic droit sur ton pseudo → Copier l'identifiant.
 

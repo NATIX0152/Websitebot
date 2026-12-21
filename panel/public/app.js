@@ -358,6 +358,7 @@ const GUILD_TABS = [
   ["logs", "📜 Logs"],
   ["bienvenue", "👋 Arrivées / départs"],
   ["niveaux", "📈 Niveaux & économie"],
+  ["classements", "🏆 Classements"],
   ["communaute", "🎉 Giveaways & tickets"],
   ["message", "✉️ Envoyer un message"],
 ];
@@ -372,7 +373,7 @@ async function pageGuild(id, tab = "infos", extra = null) {
     { class: "tabs" },
     GUILD_TABS.map(([key, label]) => h("button", { class: key === tab ? "active" : "", onclick: () => (location.hash = `#/serveurs/${id}/${key}`) }, label))
   );
-  const renderers = { membres: tabMembers, moderation: tabModeration, communaute: tabCommunity, commandes: tabCommands, infos: tabInfos, protections: tabProtections, logs: tabLogs, bienvenue: tabWelcome, niveaux: tabLevels, message: tabMessage };
+  const renderers = { membres: tabMembers, moderation: tabModeration, communaute: tabCommunity, classements: tabBoards, commandes: tabCommands, infos: tabInfos, protections: tabProtections, logs: tabLogs, bienvenue: tabWelcome, niveaux: tabLevels, message: tabMessage };
   body.append(...[].concat((renderers[tab] || tabInfos)(g, reload, extra)));
   show(
     h("a", { class: "back", href: "#/serveurs" }, "← Tous les serveurs"),
@@ -1084,6 +1085,7 @@ function discordMessage(g, o) {
   const body = h("div", {}, h("div", {}, h("span", { class: "author" }, (s.tag || "Bot").split("#")[0]), h("span", { class: "tag" }, "APP"), h("span", { class: "time" }, "à l'instant")));
   if (o.content) body.append(h("div", { class: "text" }, md(g, o.content)));
   for (const e of o.embeds) body.append(discordEmbed(g, e));
+  for (const img of o.images || []) body.append(h("a", { href: img.src, download: img.name, title: "Télécharger l'image" }, h("img", { class: "dattach", src: img.src, alt: img.name })));
   if (o.files) body.append(h("div", { class: "muted small mt8" }, `📎 ${o.files} fichier(s) / image(s) joint(s)`));
   if (o.components) body.append(h("div", { class: "muted small mt8" }, "🔘 Boutons ou menus : utilisables sur Discord"));
   return h("div", { class: "dmsg" }, avatar(s.avatar), body);
@@ -1783,6 +1785,37 @@ async function waitForRestart() {
   live.connect();
   location.hash = "#/";
   router();
+}
+
+/* ======================================================================
+ * Onglet « Classements » : les images de /classementmessage et /classementvocal
+ * ====================================================================== */
+function tabBoards(g) {
+  const root = h("div", {}, h("div", { class: "grid two" }, h("div", { class: "skeleton tall" }), h("div", { class: "skeleton tall" })));
+  const INFO = {
+    messages: ["💬 Messages", "Top 10 des membres qui ont envoyé le plus de messages cette semaine."],
+    vocal: ["🎙️ Vocal", "Top 10 des membres qui ont passé le plus de temps en vocal cette semaine."],
+  };
+  const load = async () => {
+    const d = await api(`/api/guilds/${g.id}/leaderboards`).catch((e) => ({ error: e.message }));
+    if (d.error) return root.replaceChildren(h("div", { class: "card" }, empty("😕", d.error)));
+    const cards = Object.entries(d).map(([key, b]) => {
+      const [title, desc] = INFO[key] || [key, ""];
+      return h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h2", {}, title),
+          h("div", { class: "actions" },
+            h("button", { class: "btn small", title: "Actualiser", onclick: () => load() }, "🔄"),
+            h("button", { class: "btn small primary", onclick: () => commandDialog(g, { name: b.command, title: `Publier le classement ${key === "vocal" ? "vocal" : "des messages"}`, desc: "L'image est postée dans le salon choisi, comme si tu tapais la commande.", confirmLabel: "Publier" }) }, "📢 Publier"))),
+        h("p", { class: "muted mt0" }, desc, " ", h("code", { class: "dinline" }, `/${b.command}`)),
+        b.image
+          ? h("a", { href: b.image, download: `${b.command}.jpg`, title: "Télécharger l'image" }, h("img", { class: "board-img", src: b.image, alt: title }))
+          : empty("🖼️", "Image indisponible sur cet hébergeur (bibliothèque d'images absente)."),
+        h("p", { class: "help mt8 mb0" }, b.count ? `${plural(b.count, "membre")} classé${b.count > 1 ? "s" : ""} · remis à zéro chaque lundi.` : "Personne n'est encore classé cette semaine · remis à zéro chaque lundi."));
+    });
+    root.replaceChildren(h("div", { class: "grid two board-wrap" }, cards));
+  };
+  load();
+  return root;
 }
 
 start();

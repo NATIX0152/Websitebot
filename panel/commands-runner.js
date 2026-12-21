@@ -111,14 +111,46 @@ async function resolveOptions(guild, client, optionDefs, raw) {
   return values;
 }
 
+const IMAGE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+const MAX_IMAGE = 6 * 1024 * 1024;
+
+/** Images jointes à une réponse (cartes de rang, classements…), pour les afficher dans le panneau. */
+function images(files) {
+  const out = [];
+  for (const f of files || []) {
+    const data = Buffer.isBuffer(f) || f instanceof Uint8Array ? f : f?.attachment ?? f?.data?.attachment;
+    const name = f?.name ?? f?.data?.name ?? "image.png";
+    const type = IMAGE_TYPES[String(name).split(".").pop().toLowerCase()];
+    if (!type || !data || !(Buffer.isBuffer(data) || data instanceof Uint8Array) || data.length > MAX_IMAGE) continue;
+    out.push({ name, src: `data:${type};base64,${Buffer.from(data).toString("base64")}` });
+  }
+  return out;
+}
+
 /** Transforme une réponse de commande en données affichables dans le panneau. */
 function serialize(payload) {
   if (typeof payload === "string") payload = { content: payload };
   payload = payload || {};
+  const imgs = images(payload.files);
+  const byName = Object.fromEntries(imgs.map((i) => [`attachment://${i.name}`, i.src]));
+  const used = new Set();
+  // Les embeds qui montrent une image jointe (attachment://…) reçoivent directement l'image
+  const embeds = (payload.embeds || []).map((e) => {
+    const json = typeof e?.toJSON === "function" ? e.toJSON() : { ...e };
+    for (const key of ["image", "thumbnail"]) {
+      const url = json[key]?.url;
+      if (url && byName[url]) {
+        json[key] = { ...json[key], url: byName[url] };
+        used.add(url);
+      }
+    }
+    return json;
+  });
   return {
     content: payload.content || "",
-    embeds: (payload.embeds || []).map((e) => (typeof e?.toJSON === "function" ? e.toJSON() : e)),
-    files: (payload.files || []).length,
+    embeds,
+    images: imgs.filter((i) => !used.has(`attachment://${i.name}`)),
+    files: (payload.files || []).length - imgs.length,
     components: (payload.components || []).length,
   };
 }

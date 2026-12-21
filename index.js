@@ -82321,6 +82321,8 @@ var panel = null;
       registerCommands: (g) => registerCommands(g),
       commands,
       ui,
+      weeklyboard,
+      extensions,
       // Écrit sur le disque les données gardées en mémoire (pour les sauvegardes)
       flush: () => {
         levels.flush();

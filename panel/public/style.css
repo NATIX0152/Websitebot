@@ -526,3 +526,8 @@ details > summary:hover { color: var(--text); }
   .row-item { gap: 10px; }
   .row-item .time-col { width: 72px; }
 }
+
+/* Images jointes aux réponses de commandes (classements, carte de rang…) */
+.dattach { display: block; max-width: min(100%, 420px); height: auto; margin-top: 8px; border-radius: 8px; border: 1px solid var(--border); }
+.board-img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); }
+.board-wrap { min-height: 200px; }
