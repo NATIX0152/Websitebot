@@ -78020,7 +78020,7 @@ Gagnant(s) : ${winners.length ? winners.map((id) => `<@${id}>`).join(", ") : "au
       const delay = Math.min(g.endsAt - Date.now(), 2 ** 31 - 1);
       timers.set(
         messageId,
-        setTimeout(() => Date.now() >= g.endsAt ? end(client2, messageId) : schedule(client2, messageId), Math.max(delay, 0))
+        setTimeout(() => Date.now() >= g.endsAt ? (client2.isReady() ? end(client2, messageId) : setTimeout(() => schedule(client2, messageId), 6e4)) : schedule(client2, messageId), Math.max(delay, 0))
       );
     }
     function restore(client2) {
@@ -80331,6 +80331,7 @@ var require_levels = __commonJS({
     }
     function startVoiceXp(client2) {
       setInterval(() => {
+        if (!client2.isReady()) return;
         for (const guild of client2.guilds.cache.values()) {
           if (!configOf(guild.id).enabled) continue;
           for (const channel of guild.channels.cache.values()) {
@@ -82303,6 +82304,8 @@ var panel = null;
           await client.destroy();
         }
       },
+      // Après une remise en ligne : recompter le temps en vocal des membres déjà connectés
+      resume: () => activity.start(client),
       dataDir: require_paths().DATA_DIR
     });
   } catch (err) {
@@ -82318,6 +82321,7 @@ async function registerCommands(guild) {
 function startPresence(c) {
   let i = 0;
   const update = () => {
+    if (!c.isReady()) return;
     const forced = panel?.presence?.();
     if (forced) return c.user.setPresence(forced);
     const members = c.guilds.cache.reduce((n, g) => n + g.memberCount, 0);

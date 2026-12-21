@@ -22,7 +22,21 @@ const RESTORE_MARK = "// ==== Panneau web : restauration ====";
 const RESTORE_END = "// ==== fin restauration ====";
 const LOGIN_OLD = "client.login(TOKEN).catch(";
 const LOGIN_NEW = "(panel?.startOffline?.() ? new Promise(() => {}) : client.login(TOKEN)).catch(";
-const PRESENCE = "    const forced = panel?.presence?.();\n    if (forced) return c.user.setPresence(forced);\n";
+const PRESENCE_V1 = "    const forced = panel?.presence?.();\n    if (forced) return c.user.setPresence(forced);\n";
+const PRESENCE = "    if (!c.isReady()) return;\n" + PRESENCE_V1;
+// Quand le bot est mis hors ligne depuis le panneau, ces minuteries attendent son retour
+const GUARDS = [
+  [
+    "setTimeout(() => Date.now() >= g.endsAt ? end(client2, messageId) : schedule(client2, messageId), Math.max(delay, 0))",
+    "setTimeout(() => Date.now() >= g.endsAt ? (client2.isReady() ? end(client2, messageId) : setTimeout(() => schedule(client2, messageId), 6e4)) : schedule(client2, messageId), Math.max(delay, 0))",
+    "giveaway → schedule",
+  ],
+  [
+    "    function startVoiceXp(client2) {\n      setInterval(() => {\n",
+    "    function startVoiceXp(client2) {\n      setInterval(() => {\n        if (!client2.isReady()) return;\n",
+    "levels → startVoiceXp",
+  ],
+];
 
 function replaceOnce(search, replacement, label) {
   const count = code.split(search).length - 1;
@@ -48,7 +62,8 @@ if (process.argv.includes("--sans-token")) {
 
 // 0) Retirer un éventuel ancien branchement
 const hadOld = removeBlock(MARK, END_MARK) | removeBlock(RESTORE_MARK, RESTORE_END);
-code = code.split(PRESENCE).join("");
+code = code.split(PRESENCE).join("").split(PRESENCE_V1).join("");
+for (const [before, after] of GUARDS) code = code.split(after).join(before);
 code = code.split(LOGIN_NEW).join(LOGIN_OLD);
 if (hadOld) console.log("🔁 Ancien branchement du panneau retiré.");
 
@@ -108,6 +123,8 @@ var panel = null;
           await client.destroy();
         }
       },
+      // Après une remise en ligne : recompter le temps en vocal des membres déjà connectés
+      resume: () => activity.start(client),
       dataDir: require_paths().DATA_DIR
     });
   } catch (err) {
@@ -126,7 +143,10 @@ replaceOnce(
   "startPresence → update"
 );
 
-// 4) Démarrer hors ligne si le bot a été mis hors ligne depuis le panneau
+// 4) Mettre en pause les minuteries quand le bot est hors ligne
+for (const [before, after, label] of GUARDS) replaceOnce(before, after, label);
+
+// 5) Démarrer hors ligne si le bot a été mis hors ligne depuis le panneau
 replaceOnce(LOGIN_OLD, LOGIN_NEW, "client.login(TOKEN)");
 
 if (code === original) console.log("ℹ️  Rien à changer.");

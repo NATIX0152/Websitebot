@@ -164,7 +164,7 @@ const snowflake = (v, name = "ID") => {
   return v;
 };
 
-module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir, commands, ui, flush, login, shutdown }) {
+module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir, commands, ui, flush, login, shutdown, resume }) {
   const { ChannelType, ActivityType, EmbedBuilder, PermissionFlagsBits } = discord;
   const ACTIVITY_TYPES = {
     joue: ActivityType.Playing,
@@ -205,6 +205,14 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
   let everLoggedIn = false;
   if (power.offline) console.log("⏸️  Bot hors ligne (mis en pause depuis le panneau) : seul le panneau web est démarré.");
   client.on(discord.Events.ClientReady, (c) => {
+    if (everLoggedIn) {
+      console.log(`✅ ${c.user.tag} est de nouveau en ligne`);
+      try {
+        resume?.();
+      } catch (err) {
+        console.error("[Panneau] Reprise après remise en ligne :", err.message);
+      }
+    }
     everLoggedIn = true;
     powerBusy = null;
     power.identity = { tag: c.user.tag, id: c.user.id, avatar: c.user.displayAvatarURL({ size: 256 }) };
@@ -458,13 +466,14 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
       if (!login) throw new HttpError(501, "Relance outils/ajouter-panel.js sur index.js pour activer cette fonction");
       power.offline = false;
       savePower();
-      if (everLoggedIn) {
-        // Le client a déjà servi dans ce processus : on redémarre pour repartir proprement
-        console.log("[Panneau] Remise en ligne demandée : redémarrage du bot…");
-        restart();
-        return { ok: true, restarting: true };
-      }
       powerBusy = "starting";
+      // Après une déconnexion, discord.js garde son ancien état : on le remet à zéro
+      if (client.ws.destroyed || everLoggedIn) {
+        const S = discord.Status;
+        client.ws.destroyed = false;
+        client.ws.status = S.Idle;
+        for (const shard of client.ws.shards?.values() ?? []) shard.status = S.Connecting;
+      }
       console.log("[Panneau] Remise en ligne du bot demandée depuis le panneau…");
       try {
         await login();
@@ -484,26 +493,22 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
 
     power.offline = true;
     savePower();
-    if (!client.isReady() && !everLoggedIn) return { ok: true, already: true };
+    if (!client.isReady()) return { ok: true, already: true };
+    if (!shutdown) throw new HttpError(501, "Relance outils/ajouter-panel.js sur index.js pour activer cette fonction");
+    // Déconnexion de Discord sans arrêter le programme : le site reste accessible
     console.log("[Panneau] Mise hors ligne du bot demandée depuis le panneau…");
-    restart();
-    return { ok: true, restarting: true };
+    powerBusy = "stopping";
+    try {
+      await shutdown();
+    } catch (err) {
+      console.error("[Panneau] Erreur pendant la mise hors ligne :", err.message);
+    } finally {
+      powerBusy = null;
+    }
+    storage.flushAll();
+    console.log("⏸️  Bot hors ligne (mis en pause depuis le panneau). Le site reste accessible.");
+    return { ok: true };
   }, { describe: ({ body }) => (body.online ? "Bot mis en ligne" : "Bot mis hors ligne") });
-
-  // Arrêt propre (données enregistrées, salon de statut mis à jour), puis redémarrage par l'hébergeur.
-  // Au redémarrage, le bot lit data/panel-power.json et reste hors ligne si besoin.
-  function restart() {
-    powerBusy = power.offline ? "stopping" : "starting";
-    setTimeout(async () => {
-      try {
-        await (shutdown ? shutdown() : flush?.());
-      } catch (err) {
-        console.error("[Panneau] Erreur pendant l'arrêt :", err.message);
-      }
-      storage.flushAll();
-      process.exit(1);
-    }, 400);
-  }
 
   route("POST", "/api/stop", () => {
     console.log("[Panneau] Arrêt demandé depuis le panneau web");
@@ -685,6 +690,10 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
       if (!isAuthed(req)) throw new HttpError(401, "Non connecté");
       if (url.pathname === "/api/events" && req.method === "GET") return openEvents(req, res);
 
+      // Hors ligne, le bot ne peut rien faire sur Discord
+      if (req.method === "POST" && !client.isReady() && (url.pathname.startsWith("/api/guilds/") || url.pathname === "/api/commands/reload")) {
+        throw new HttpError(409, "Le bot est hors ligne : remets-le en ligne depuis le tableau de bord");
+      }
       for (const r of routes) {
         if (r.method !== req.method) continue;
         const m = url.pathname.match(r.re);

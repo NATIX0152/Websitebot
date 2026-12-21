@@ -1772,7 +1772,7 @@ async function pageBackup() {
     h("div", { class: "grid two" },
       h("div", { class: "card" }, h("h2", {}, "⬇️ Sauvegarder"), h("p", { class: "muted" }, "Télécharge un fichier avec toutes les données. Fais-le régulièrement, et avant chaque grosse modification."), dl,
         h("p", { class: "help mt12 mb0" }, "Le mot de passe du panneau et les connexions ne sont jamais inclus.")),
-      h("div", { class: "card" }, h("h2", {}, "♻️ Restaurer"), h("p", { class: "muted" }, "Remplace les données actuelles par celles d'une sauvegarde. Le bot redémarre pour l'appliquer."), field("Fichier de sauvegarde", file), info, h("div", { class: "mt12" }, restore)))
+      h("div", { class: "card" }, h("h2", {}, "♻️ Restaurer"), h("p", { class: "muted" }, "Remplace les données actuelles par celles d'une sauvegarde. Le bot redémarre pour l'appliquer."), h("p", { class: "help" }, "⚠️ Sur Render, il faut un Disk (formule payante) : sans lui, Render efface les fichiers quand le bot redémarre et la restauration est perdue."), field("Fichier de sauvegarde", file), info, h("div", { class: "mt12" }, restore)))
   );
 }
 async function waitForRestart() {

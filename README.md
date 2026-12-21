@@ -83,14 +83,17 @@ Les réglages sont ceux que tu changes déjà avec les commandes slash : modifie
 ## Mettre le bot en ligne ou hors ligne
 
 Sur le tableau de bord, le bouton **⏸️ Mettre hors ligne** déconnecte le bot de Discord : il apparaît hors ligne et ne répond plus aux commandes. Le site, lui, reste accessible. Le bouton **▶️ Mettre en ligne** le reconnecte.
-- Le choix est gardé : un bot mis hors ligne **reste hors ligne** même si l'hébergeur le redémarre.
-- Pour se mettre hors ligne, le bot enregistre ses données puis redémarre. Sur Render, ça prend environ 1 minute. Sur ton PC, relance `node index.js` : seul le site démarre, et tu remets le bot en ligne depuis le site.
+- Le bot enregistre ses données puis se déconnecte, **sans redémarrer** : tu restes connecté au site.
+- Pendant qu'il est hors ligne, les giveaways qui devaient se terminer attendent son retour, et les actions sur Discord depuis le site sont bloquées.
+- Le choix est gardé dans `data/`. Sur Render **sans Disk**, ce dossier est effacé quand le service redémarre : le bot revient alors en ligne tout seul.
 
 ## Garder les données sur Render
 
 Sur Render, le disque est effacé à chaque redéploiement : la config des serveurs, les niveaux, l'économie, les statistiques et l'historique seraient perdus. Deux solutions :
 - ajouter un **Disk** au service (Render → ton service → **Disks** → Add Disk), avec comme *Mount Path* `/opt/render/project/src/data` ;
-- ou télécharger une **sauvegarde** depuis la page 💾 avant chaque mise à jour, et la restaurer ensuite.
+- ou télécharger une **sauvegarde** depuis la page 💾 avant chaque mise à jour.
+
+La **restauration** d'une sauvegarde a besoin du Disk : elle redémarre le bot, et sans Disk Render efface les fichiers au redémarrage.
 
 ## Le port
 
