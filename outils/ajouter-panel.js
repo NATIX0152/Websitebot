@@ -107,6 +107,7 @@ var extensions = [];
         discord: require_src(),
         canvas: require_canvas(),
         weeklyboard,
+        logger: require_logger(),
         dataDir: require_paths().DATA_DIR
       });
       extensions.push(ext);

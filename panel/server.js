@@ -592,6 +592,29 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return out;
   });
 
+  /* ---------- Drops ---------- */
+  route("GET", "/api/guilds/:id/drops", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = (extensions || []).find((e) => e.handles?.("drop"));
+    if (!ext) return { available: false, drops: [] };
+    const list = ext.list(g.id).slice(0, 20);
+    const names = Object.fromEntries(
+      await Promise.all([...new Set(list.flatMap((d) => [d.winnerId, d.hostId]).filter(Boolean))].map(async (id) => [id, (await userInfo(id)).name]))
+    );
+    return {
+      available: true,
+      drops: list.map((d) => ({
+        prize: d.prize,
+        createdAt: d.createdAt,
+        claimedAt: d.claimedAt,
+        winner: d.winnerId ? names[d.winnerId] ?? d.winnerId : null,
+        host: names[d.hostId] ?? d.hostId,
+        channel: g.channels.cache.get(d.channelId)?.name ?? null,
+        url: `https://discord.com/channels/${g.id}/${d.channelId}/${d.messageId}`,
+      })),
+    };
+  });
+
   registerFeatures({ route, client, store, storage, getGuild, userInfo, bad, HttpError, dataDir, flushBot: flush, snowflake });
 
   /* ---------- Historique des actions ---------- */

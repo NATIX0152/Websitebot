@@ -1586,7 +1586,25 @@ function tabCommunity(g) {
               h("div", { class: "muted small" }, `Ouvert le ${fmtDate(t.openedAt, true)} · `, t.claimedBy ? `pris par ${t.claimedBy}` : h("span", { class: "warn-text" }, "non pris en charge"), " · ", h("a", { href: t.url, target: "_blank", rel: "noopener" }, `#${t.channel}`))),
             h("button", { class: "btn small danger", onclick: () => commandDialog(g, { name: "ticket", sub: "fermer", fixedChannel: t.channelId, danger: true, confirmLabel: "Fermer le ticket", title: `Fermer le ticket n°${t.number}`, onDone: reload }) }, "Fermer"))))
         : h("p", { class: "muted m0" }, "Aucun ticket ouvert."));
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, tickets));
+    const dropsCard = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+    api(`/api/guilds/${g.id}/drops`).then((dd) => {
+      if (!dd.available) return dropsCard.remove();
+      const open = dd.drops.filter((x) => !x.winner);
+      dropsCard.replaceChildren(
+        h("div", { class: "card-head" }, h("h2", {}, `🎁 Drops${open.length ? ` en cours (${open.length})` : ""}`),
+          h("button", { class: "btn small primary", onclick: () => commandDialog(g, { name: "drop", title: "Lancer un drop", desc: "Le premier qui clique sur « Récupérer » gagne le lot. Un seul gagnant. Sur Discord, tu peux aussi écrire : .drop <lot>", confirmLabel: "Lancer le drop", onDone: reload }) }, "➕ Lancer un drop")),
+        dd.drops.length
+          ? h("div", { class: "rows" }, dd.drops.map((x) => h("div", { class: "row-item" },
+              h("div", { class: "num" }, "🎁"),
+              h("div", { class: "grow" },
+                h("div", { class: "bold" }, x.prize),
+                h("div", { class: "muted small" },
+                  x.winner ? `🏆 ${x.winner} · récupéré en ${((x.claimedAt - x.createdAt) / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s` : h("span", { class: "warn-text" }, "En attente du premier clic…"),
+                  ` · lancé par ${x.host} le ${fmtDate(x.createdAt, true)}${x.channel ? ` · #${x.channel}` : ""} · `,
+                  h("a", { href: x.url, target: "_blank", rel: "noopener" }, "voir"))))))
+          : h("p", { class: "muted m0" }, "Aucun drop pour l'instant. Sur Discord : ", h("code", { class: "dinline" }, ".drop Nitro 1 mois")));
+    }).catch(() => dropsCard.remove());
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, tickets));
   };
   load();
   return root;

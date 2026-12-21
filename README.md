@@ -14,7 +14,7 @@ Ton bot Discord, avec un **panneau web** pour le gérer à distance depuis ton n
 | ↳ 👥 Membres | Rechercher un membre (pseudo ou ID) et ouvrir **sa fiche** : rôles, avertissements, niveau, argent, activité, date d'arrivée. Boutons pour avertir, mute, unmute, expulser, bannir, débannir, retirer un avertissement, donner ou retirer un rôle, de l'argent ou de l'XP. |
 | ↳ 🔨 Modération | **Sanctions automatiques** (ex. 3 avertissements → mute 1 h), liste des membres avertis, **liste des bannis** avec bouton Débannir, outils rapides (`/clear`, `/lock`…). |
 | ↳ 🏆 Classements | Voir en direct les images de `/classementmessage` et `/classementvocal`, les télécharger ou les **publier** dans un salon. |
-| ↳ 🎉 Giveaways & tickets | Giveaways en cours et terminés (terminer, relancer le tirage, en lancer un), **tickets ouverts** (fermer), configuration des tickets. |
+| ↳ 🎉 Giveaways & tickets | **Drops** (lancer, voir qui a gagné), giveaways en cours et terminés (terminer, relancer le tirage, en lancer un), **tickets ouverts** (fermer), configuration des tickets. |
 | ↳ ⌨️ Commandes | **Exécuter toutes les commandes slash du bot** (`/warn`, `/ban`, `/clear`, `/lock`, `/giveaway`, `/say`, `/eco`…) comme si tu les tapais sur Discord. |
 | ↳ 🛡️ Protections | Activer ou désactiver l'anti-raid, l'anti-nuke, l'anti-lien, l'anti-spam et l'anti-insulte. Gérer la liste blanche et les mots interdits. |
 | ↳ 📜 Logs | Choisir le salon de chaque type de logs. |
@@ -89,6 +89,14 @@ La commande **`/classementvocal`** affiche le top 10 des membres qui ont passé 
 ![Classement vocal](docs/classement-vocal.jpg)
 
 - Les données sont dans `data/weekly-voice.json`. Le module est dans `extensions/classement-vocal.js`, avec l'image `extensions/assets/classement-vocal.jpg`.
+
+## Drops
+
+Un drop, c'est un lot que **le premier qui clique** gagne. **Une seule personne** peut le récupérer.
+- Sur Discord, écris **`.drop <lot>`** dans un salon, par exemple `.drop Nitro 1 mois`. Ton message est effacé et le bot poste le drop avec un bouton **🎁 Récupérer**.
+- Le premier qui clique gagne. Le message passe en « Drop récupéré » avec son nom et son temps de réaction, et le bouton se bloque. Les suivants voient « Trop tard ! ».
+- Il faut la permission **Gérer le serveur** pour lancer un drop, et celui qui le lance ne peut pas le gagner.
+- Aussi possible avec **`/drop lot:…`**, ou depuis le site : onglet 🎉 Giveaways & tickets → **Lancer un drop** (avec la liste des derniers drops et de leurs gagnants).
 
 ## Mettre le bot en ligne ou hors ligne
 
