@@ -87,6 +87,13 @@ Sur le tableau de bord, le bouton **⏸️ Mettre hors ligne** déconnecte le bo
 - Pendant qu'il est hors ligne, les giveaways qui devaient se terminer attendent son retour, et les actions sur Discord depuis le site sont bloquées.
 - Le choix est gardé dans `data/`. Sur Render **sans Disk**, ce dossier est effacé quand le service redémarre : le bot revient alors en ligne tout seul.
 
+## Éviter la mise en veille (Render gratuit)
+
+Sur la formule gratuite, Render endort le service après **15 minutes sans visite**, ce qui déconnecte le bot de Discord. Le panneau visite donc sa propre adresse **toutes les 10 minutes** pour rester éveillé. C'est automatique sur Render, rien à régler.
+- Dans les logs, tu verras : `☕ Anti-veille actif`.
+- Pour le désactiver : variable `KEEP_AWAKE=0`. Sur un autre hébergeur qui s'endort aussi : `KEEP_AWAKE_URL=https://adresse-du-site`.
+- Sécurité en plus (conseillé) : un service gratuit comme [UptimeRobot](https://uptimerobot.com) qui visite `https://ton-site.onrender.com/api/ping` toutes les 5 minutes. Il réveille le bot si Render l'a quand même endormi (après un redémarrage par exemple).
+
 ## Garder les données sur Render
 
 Sur Render, le disque est effacé à chaque redéploiement : la config des serveurs, les niveaux, l'économie, les statistiques et l'historique seraient perdus. Deux solutions :

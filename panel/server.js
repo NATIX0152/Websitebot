@@ -661,6 +661,8 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
       if (!url.pathname.startsWith("/api/")) return send(res, 404, "Page introuvable");
 
       // Protection CSRF : toutes les requêtes API doivent venir de notre page
+      // Simple « je suis réveillé » (pour l'anti-veille et les services comme UptimeRobot)
+      if (url.pathname === "/api/ping") return send(res, 200, { ok: true });
       const isEvents = url.pathname === "/api/events" && req.method === "GET";
       if (req.headers["x-panel"] !== "1" && !isEvents) throw new HttpError(403, "Requête refusée");
 
@@ -732,6 +734,30 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
   });
 
   setInterval(() => sessions.purge(), 3600e3).unref();
+
+  /* ---------- Anti-veille (Render gratuit) ----------
+   * Sur la formule gratuite, Render endort le service après 15 minutes sans visite,
+   * ce qui déconnecte le bot de Discord. On visite donc notre propre adresse toutes les 10 minutes.
+   * Render donne cette adresse dans RENDER_EXTERNAL_URL. KEEP_AWAKE=0 pour désactiver,
+   * ou KEEP_AWAKE_URL=https://... pour une autre adresse (autre hébergeur). */
+  const awakeUrl = process.env.KEEP_AWAKE === "0" ? null : process.env.KEEP_AWAKE_URL || process.env.RENDER_EXTERNAL_URL;
+  if (awakeUrl) {
+    const target = awakeUrl.replace(/\/+$/, "") + "/api/ping";
+    let failures = 0;
+    const ping = async () => {
+      try {
+        const r = await fetch(target, { signal: AbortSignal.timeout(20000) });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        if (failures) console.log("[Anti-veille] De nouveau joignable.");
+        failures = 0;
+      } catch (err) {
+        if (++failures === 1 || failures % 6 === 0) console.warn(`[Anti-veille] Impossible de joindre ${target} : ${err.message}`);
+      }
+    };
+    setInterval(ping, 10 * 60e3).unref();
+    setTimeout(ping, 60e3).unref();
+    console.log(`☕ Anti-veille actif : visite de ${target} toutes les 10 minutes.`);
+  }
 
   return {
     presence: () => (forcedPresence ? forcedPresence.presence : null),
