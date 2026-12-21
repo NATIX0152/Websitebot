@@ -786,6 +786,41 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return { available: true, ...ext.get(g) };
   }, { describe: ({ result }) => `Giveaways réservés à ${result?.roleName ? `@${result.roleName}` : "« Gérer le serveur »"}` });
 
+  /* ---------- Rôles automatiques à l'arrivée ---------- */
+  const autoroleExt = () => {
+    const ext = (extensions || []).find((e) => e.autorole)?.autorole;
+    if (!ext) throw new HttpError(503, "Extension rôles automatiques absente du bot");
+    return ext;
+  };
+  route("GET", "/api/guilds/:id/autorole", ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = (extensions || []).find((e) => e.autorole)?.autorole;
+    return ext ? { available: true, ...ext.get(g) } : { available: false };
+  });
+  route("POST", "/api/guilds/:id/autorole", ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = autoroleExt();
+    if ("enabled" in body) ext.setEnabled(g, body.enabled);
+    if (body.add) {
+      const role = g.roles.cache.get(snowflake(body.add, "Rôle"));
+      if (!role) throw bad("Rôle introuvable");
+      try {
+        ext.add(g, role, body.kind === "bots" ? "bots" : "humans");
+      } catch (err) {
+        throw bad(err.message);
+      }
+    }
+    if (body.remove) ext.remove(g, snowflake(body.remove, "Rôle"));
+    return { available: true, ...ext.get(g) };
+  }, {
+    describe: ({ body, guild }) => {
+      const name = (id) => `@${guild?.roles.cache.get(id)?.name ?? id}`;
+      if (body.add) return `Rôle automatique ajouté : ${name(body.add)}${body.kind === "bots" ? " (bots)" : ""}`;
+      if (body.remove) return `Rôle automatique retiré : ${name(body.remove)}`;
+      return `Rôles automatiques ${body.enabled ? "activés" : "désactivés"}`;
+    },
+  });
+
   /* ---------- Avis des tickets ---------- */
   const avisExt = () => (extensions || []).find((e) => e.avis);
   route("GET", "/api/guilds/:id/avis", async ({ params }) => {

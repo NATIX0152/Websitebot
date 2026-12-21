@@ -19,7 +19,7 @@ Ton bot Discord, avec un **panneau web** pour le gérer à distance depuis ton n
 | ↳ ⌨️ Commandes | **Exécuter toutes les commandes slash du bot** (`/warn`, `/ban`, `/clear`, `/lock`, `/giveaway`, `/say`, `/eco`…) comme si tu les tapais sur Discord. |
 | ↳ 🛡️ Protections | Activer ou désactiver l'anti-raid, l'anti-nuke, l'anti-lien, l'anti-spam et l'anti-insulte. Gérer la liste blanche et les mots interdits. |
 | ↳ 📜 Logs | Choisir le salon de chaque type de logs. |
-| ↳ 👋 Arrivées / départs | Activer les messages, choisir le salon, modifier le texte, le titre et la couleur de l'image. |
+| ↳ 👋 Arrivées / départs | Activer les messages, choisir le salon, modifier le texte, le titre et la couleur de l'image. **Rôles automatiques** donnés à chaque arrivée. |
 | ↳ 📈 Niveaux & économie | Annonces de niveau, nom et emoji de la monnaie, `/voler`, **récompenses de niveau** (rôles), **boutique**, classements niveaux et richesse. |
 | ↳ ✉️ Envoyer un message | Faire parler le bot dans un salon, en texte simple ou en embed, avec un aperçu façon Discord en direct. |
 | 💬 **Messages privés** | **Parler aux membres en MP au nom du bot** : chercher un membre, lui écrire, et voir ses réponses arriver en direct (avec un compteur de messages non lus dans le menu). Aussi accessible depuis la fiche d'un membre. |
@@ -162,6 +162,14 @@ Depuis la page **💬 Messages privés**, tu parles aux membres **en message pri
 - Le membre doit accepter les MP des membres de votre serveur commun, sinon le site affiche « Ce membre n'accepte pas les messages privés du bot ».
 - Rien à activer sur le portail développeur Discord : recevoir les MP n'a pas besoin d'intent privilégié.
 
+## Rôles automatiques à l'arrivée
+
+- À chaque arrivée, le bot donne les rôles choisis. Il y a deux listes : une pour les **membres** et une pour les **bots**, avec jusqu'à 10 rôles chacune.
+- `/autorole ajouter role:@Membre` (option `pour:bots` pour la liste des bots), `/autorole retirer role:@…`, `/autorole liste`, `/autorole activer actif:non` pour couper.
+- Si le serveur demande d'accepter le règlement (filtrage des membres), le rôle est donné **une fois le règlement accepté**. Les membres expulsés par l'anti-raid ne reçoivent rien.
+- Le rôle du bot doit être **au-dessus** des rôles à donner. Le site et `/autorole liste` affichent un ⚠️ sinon.
+- Sur le site : onglet 👋 Arrivées / départs → **🎭 Rôles automatiques**. Chaque rôle donné apparaît dans les logs Rôles.
+
 ## Cacher un salon
 
 - **`/hide`** cache un salon : il passe en privé et @everyone ne le voit plus. Option `salon` (par défaut celui où tu tapes la commande), option `role` pour laisser un rôle le voir (ex. @Staff), option `raison`.
@@ -233,7 +241,7 @@ panel/storage.js         fichiers du panneau : connexions, historique, statistiq
 panel/backup.js          création et restauration des sauvegardes
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

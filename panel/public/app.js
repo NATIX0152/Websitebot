@@ -545,7 +545,41 @@ function tabWelcome(g, reload) {
       h("button", { class: "btn primary", type: "submit" }, "💾 Enregistrer")
     );
   };
-  return h("div", { class: "grid two" }, card("arrivee", "👋 Arrivées", "Message quand quelqu'un rejoint."), card("depart", "🚪 Départs", "Message quand quelqu'un part."));
+  return [h("div", { class: "grid two" }, card("arrivee", "👋 Arrivées", "Message quand quelqu'un rejoint."), card("depart", "🚪 Départs", "Message quand quelqu'un part.")), h("div", { class: "mt14" }, autoroleCard(g))];
+}
+
+/* Rôles donnés automatiquement à chaque arrivée (/autorole) */
+function autoroleCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const send = async (body, okMsg, btn) => {
+    const r = await act(btn, () => api(`/api/guilds/${g.id}/autorole`, body), okMsg).catch(() => null);
+    if (r) render(r);
+  };
+  const render = (a) => {
+    if (!a.available) return card.remove();
+    const column = (kind, title, list) => {
+      const sel = h("select", {}, h("option", { value: "" }, "— Ajouter un rôle —"),
+        g.roles.filter((r) => !r.managed && !list.some((x) => x.id === r.id)).map((r) => h("option", { value: r.id }, `@${r.name}`)));
+      sel.addEventListener("change", () => sel.value && send({ add: sel.value, kind }, "Rôle ajouté ✅", null));
+      return h("div", {},
+        h("h3", { class: "mt0" }, title),
+        list.length
+          ? h("div", { class: "chips" }, list.map((r) => h("span", { class: `chip ${r.problem ? "warn" : ""}`, title: r.problem || "" },
+              `@${r.name ?? r.id}`, r.problem ? ` ⚠️` : null,
+              h("button", { title: "Retirer", onclick: (e) => send({ remove: r.id }, "Rôle retiré", e.currentTarget) }, "×"))))
+          : h("p", { class: "muted small" }, "Aucun rôle."),
+        h("div", { class: "mt8" }, sel),
+        list.filter((r) => r.problem).map((r) => h("p", { class: "small warn-text" }, `⚠️ @${r.name ?? r.id} : ${r.problem}`)));
+    };
+    card.replaceChildren(
+      h("div", { class: "card-head" }, h("h2", {}, "🎭 Rôles automatiques"),
+        h("label", { class: "inline-toggle" }, h("span", { class: "muted small" }, "Activés"),
+          toggle(a.enabled, (e) => send({ enabled: e.target.checked }, e.target.checked ? "Rôles automatiques activés ✅" : "Rôles automatiques désactivés", null)))),
+      h("p", { class: "muted" }, "Ces rôles sont donnés à chaque arrivée. Si le serveur demande d'accepter le règlement, ils sont donnés une fois le règlement accepté. Sur Discord : /autorole."),
+      h("div", { class: "grid two" }, column("humans", "👤 Membres", a.humans), column("bots", "🤖 Bots", a.bots)));
+  };
+  api(`/api/guilds/${g.id}/autorole`).then(render).catch(() => card.remove());
+  return card;
 }
 
 function tabLevels(g, reload) {
