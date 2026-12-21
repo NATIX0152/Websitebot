@@ -49,6 +49,18 @@ const GUARDS = [
     "partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User, Partials.Channel]",
     "partials du client",
   ],
+  // Avis des tickets (extensions/avis-tickets.js) : un salon de logs dédié…
+  [
+    '      roles: { label: "Rôles", emoji: "🎖️", channel: "logs-rôles", desc: "rank, derank, roleall" }\n',
+    '      roles: { label: "Rôles", emoji: "🎖️", channel: "logs-rôles", desc: "rank, derank, roleall" },\n      avis: { label: "Avis tickets", emoji: "⭐", channel: "logs-avis-tickets", desc: "notes et commentaires laissés après la fermeture d\'un ticket" }\n',
+    "logger → TYPES",
+  ],
+  // … et un signal quand un ticket est fermé, pour demander leur avis aux participants
+  [
+    '      await channel.send("Ce salon sera supprimé dans 5 secondes.").catch(() => {\n',
+    '      guild.client.emit("ticketClosed", { guild, channel, ticket, messages, participants, closer, reason });\n      await channel.send("Ce salon sera supprimé dans 5 secondes.").catch(() => {\n',
+    "tickets → closeTicket",
+  ],
 ];
 
 function replaceOnce(search, replacement, label) {

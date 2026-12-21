@@ -77698,7 +77698,8 @@ var require_logger = __commonJS({
       securite: { label: "Sécurité", emoji: "🛡️", channel: "logs-sécurité", desc: "raids, tentatives de nuke, protections" },
       tickets: { label: "Tickets", emoji: "🎫", channel: "logs-tickets", desc: "ouvertures, prises en charge, fermetures et conversations" },
       invitations: { label: "Invitations", emoji: "📨", channel: "logs-invitations", desc: "invitations créées, utilisées, supprimées" },
-      roles: { label: "Rôles", emoji: "🎖️", channel: "logs-rôles", desc: "rank, derank, roleall" }
+      roles: { label: "Rôles", emoji: "🎖️", channel: "logs-rôles", desc: "rank, derank, roleall" },
+      avis: { label: "Avis tickets", emoji: "⭐", channel: "logs-avis-tickets", desc: "notes et commentaires laissés après la fermeture d'un ticket" }
     };
     function channelsOf(guildId) {
       const cfg = store.get(guildId);
@@ -79642,6 +79643,7 @@ ${reason}`).setFooter({ text: "Le bouton « Fermer » ou /ticket fermer clôture
       const owner = await guild.client.users.fetch(ticket.ownerId).catch(() => null);
       await owner?.send(`🎫 Ton ticket n°${ticket.number} sur **${guild.name}** a été fermé${reason ? ` : ${reason}` : "."}`).catch(() => {
       });
+      guild.client.emit("ticketClosed", { guild, channel, ticket, messages, participants, closer, reason });
       await channel.send("Ce salon sera supprimé dans 5 secondes.").catch(() => {
       });
       setTimeout(() => channel.delete(`Ticket fermé par ${closer.user.tag}`).catch(() => {

@@ -360,6 +360,7 @@ const GUILD_TABS = [
   ["niveaux", "📈 Niveaux & économie"],
   ["classements", "🏆 Classements"],
   ["communaute", "🎉 Giveaways & tickets"],
+  ["reglement", "📜 Règlement & hiérarchie"],
   ["message", "✉️ Envoyer un message"],
 ];
 
@@ -373,7 +374,7 @@ async function pageGuild(id, tab = "infos", extra = null) {
     { class: "tabs" },
     GUILD_TABS.map(([key, label]) => h("button", { class: key === tab ? "active" : "", onclick: () => (location.hash = `#/serveurs/${id}/${key}`) }, label))
   );
-  const renderers = { membres: tabMembers, moderation: tabModeration, communaute: tabCommunity, classements: tabBoards, commandes: tabCommands, infos: tabInfos, protections: tabProtections, logs: tabLogs, bienvenue: tabWelcome, niveaux: tabLevels, message: tabMessage };
+  const renderers = { membres: tabMembers, moderation: tabModeration, communaute: tabCommunity, classements: tabBoards, reglement: tabDocs, commandes: tabCommands, infos: tabInfos, protections: tabProtections, logs: tabLogs, bienvenue: tabWelcome, niveaux: tabLevels, message: tabMessage };
   body.append(...[].concat((renderers[tab] || tabInfos)(g, reload, extra)));
   show(
     h("a", { class: "back", href: "#/serveurs" }, "← Tous les serveurs"),
@@ -1118,9 +1119,12 @@ function md(g, text) {
     if (i % 2 === 1) return frag.append(h("pre", { class: "dcode" }, part));
     part.split("\n").forEach((line, li, arr) => {
       let small = false;
+      let heading = 0;
       if (line.startsWith("-# ")) { small = true; line = line.slice(3); }
+      const hm = line.match(/^(#{1,3}) (.*)$/);
+      if (hm) { heading = hm[1].length; line = hm[2]; }
       if (line.startsWith("> ")) line = "▎ " + line.slice(2);
-      const container = small ? h("span", { class: "dsub" }) : document.createDocumentFragment();
+      const container = heading ? h("span", { class: `dhead dh${heading}` }) : small ? h("span", { class: "dsub" }) : document.createDocumentFragment();
       inline(g, line, container);
       frag.append(container);
       if (li < arr.length - 1) frag.append(document.createElement("br"));
@@ -1464,6 +1468,22 @@ function tabModeration(g) {
         h("button", { class: "btn", onclick: () => commandDialog(g, { name: "unlock", title: "Déverrouiller un salon" }) }, "🔓 Déverrouiller un salon"),
         h("button", { class: "btn", onclick: () => commandDialog(g, { name: "roleall", title: "Donner un rôle à tout le monde" }) }, "👥 Rôle pour tous")));
 
+    const hiddenCard = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+    const renderHidden = (list) => hiddenCard.replaceChildren(
+      h("div", { class: "card-head" }, h("h2", {}, `🙈 Salons cachés (${list.length})`),
+        h("button", { class: "btn small primary nowrap", onclick: () => commandDialog(g, { name: "hide", title: "Cacher un salon", desc: "Le salon passe en privé : @everyone ne le voit plus. Tu peux laisser un rôle y accéder (ex. @Staff).", onDone: reload }) }, "🙈 Cacher un salon")),
+      h("p", { class: "muted" }, "Un salon caché n'est plus visible par @everyone. Les rôles qui y ont un accès précis et les administrateurs le voient encore. Sur Discord : /hide et /unhide."),
+      list.length
+        ? h("div", { class: "rows" }, list.map((c) => h("div", { class: "row-item" },
+            h("div", { class: "num" }, c.type === 2 || c.type === 13 ? "🔊" : "#"),
+            h("div", { class: "grow" }, h("div", { class: "bold" }, c.name), c.category ? h("div", { class: "muted small" }, c.category) : null),
+            h("button", { class: "btn small", onclick: async (e) => {
+              const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/hidden`, { channelId: c.id, hidden: false }), `👀 #${c.name} est de nouveau visible`).catch(() => null);
+              if (r) renderHidden(r.hidden);
+            } }, "👀 Rendre visible"))))
+        : h("p", { class: "muted m0" }, "Aucun salon caché."));
+    api(`/api/guilds/${g.id}/hidden`).then((r) => (r.available ? renderHidden(r.hidden) : hiddenCard.remove())).catch(() => hiddenCard.remove());
+
     const sanctions = h("div", { class: "card" },
       h("div", { class: "card-head" }, h("h2", {}, "⚖️ Sanctions automatiques"), d.sanctionsAreDefault ? h("span", { class: "pill" }, "Par défaut") : null),
       h("p", { class: "muted" }, "Quand un membre atteint ce nombre d'avertissements, le bot applique la sanction."),
@@ -1497,7 +1517,7 @@ function tabModeration(g) {
               h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "unban", preset: { utilisateur: b.id }, title: `Débannir ${b.name}`, onDone: reload }) }, "Débannir"))))
           : h("p", { class: "muted m0" }, "Personne n'est banni."));
 
-    root.replaceChildren(tools, h("div", { class: "grid two mt14" }, sanctions, warned), h("div", { class: "mt14" }, bans));
+    root.replaceChildren(tools, h("div", { class: "grid two mt14" }, sanctions, warned), h("div", { class: "mt14" }, hiddenCard), h("div", { class: "mt14" }, bans));
   };
   load();
   return root;
@@ -1608,7 +1628,41 @@ function tabCommunity(g) {
                   h("a", { href: x.url, target: "_blank", rel: "noopener" }, "voir"))))))
           : h("p", { class: "muted m0" }, "Aucun drop pour l'instant. Sur Discord : ", h("code", { class: "dinline" }, ".drop Nitro 1 mois")));
     }).catch(() => dropsCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, tickets));
+    const avisCard = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+    api(`/api/guilds/${g.id}/avis`).then((a) => {
+      if (!a.available) return avisCard.remove();
+      const logName = a.logChannel ? g.allChannels?.find((c) => c.id === a.logChannel)?.name ?? a.logChannel : null;
+      const max = Math.max(1, ...a.distribution);
+      avisCard.replaceChildren(
+        h("div", { class: "card-head" }, h("h2", {}, "⭐ Avis des tickets"),
+          h("label", { class: "inline-toggle" }, h("span", { class: "muted small" }, "Demander l'avis en MP"),
+            toggle(a.enabled, async (e) => {
+              const on = e.target.checked;
+              await act(null, () => api(`/api/guilds/${g.id}/avis`, { enabled: on }), on ? "Avis activés ✅" : "Avis désactivés").catch(() => (e.target.checked = !on));
+            }))),
+        h("p", { class: "muted" }, "Quand un ticket est fermé, le bot envoie en MP à toutes les personnes du ticket un message pour le noter de 1 à 5 étoiles, avec un commentaire facultatif."),
+        logName
+          ? h("p", { class: "small" }, "📜 Les avis arrivent dans ", h("strong", {}, `#${logName}`), " (réglable dans l'onglet Logs).")
+          : h("p", { class: "small warn-text" }, "⚠️ Aucun salon de logs « ⭐ Avis tickets » : choisis-le dans l'onglet 📜 Logs (sinon les avis vont seulement dans les logs généraux)."),
+        a.count
+          ? h("div", { class: "avis-stats" },
+              h("div", { class: "avis-avg" }, h("div", { class: "big" }, String(a.average).replace(".", ",")), h("div", { class: "stars" }, "★".repeat(Math.round(a.average)) + "☆".repeat(5 - Math.round(a.average))), h("div", { class: "muted small" }, `${a.count} avis · ${a.requests} demande(s)`)),
+              h("div", { class: "avis-bars" }, [5, 4, 3, 2, 1].map((n) => {
+                const fill = h("span", { class: "fill" });
+                fill.style.width = `${(a.distribution[n - 1] / max) * 100}%`;
+                return h("div", { class: "avis-bar" }, h("span", { class: "lbl" }, `${n} ★`), h("span", { class: "track" }, fill), h("span", { class: "muted small cnt" }, String(a.distribution[n - 1])));
+              })))
+          : h("p", { class: "muted m0" }, a.requests ? `${a.requests} demande(s) d'avis envoyée(s), aucune réponse pour l'instant.` : "Aucun avis pour l'instant. Ils arriveront après la fermeture des prochains tickets."),
+        a.reviews.length
+          ? h("div", { class: "rows mt12" }, a.reviews.slice(0, 30).map((r) => h("div", { class: "row-item avis-row" },
+              avatar(r.user?.avatar, "avatar sm"),
+              h("div", { class: "grow" },
+                h("div", {}, h("span", { class: "bold" }, r.user?.name ?? r.userId), " ", h("span", { class: `stars s${r.stars}` }, "★".repeat(r.stars) + "☆".repeat(5 - r.stars))),
+                r.comment ? h("div", { class: "avis-comment" }, r.comment) : h("div", { class: "muted small" }, "Pas de commentaire"),
+                h("div", { class: "muted small" }, `Ticket n°${r.number} · #${r.channelName}${r.claimedByName ? ` · pris par ${r.claimedByName}` : ""} · ${fmtDate(r.at, true)}`)))))
+          : null);
+    }).catch(() => avisCard.remove());
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard));
   };
   load();
   return root;
@@ -1838,6 +1892,87 @@ function tabBoards(g) {
   };
   load();
   return root;
+}
+
+/* ======================================================================
+ * Onglet « Règlement & hiérarchie » (/reglementdefinir, /hierarchiedefinir…)
+ * ====================================================================== */
+const hexColor = (n) => `#${Number(n ?? 0x7c5cff).toString(16).padStart(6, "0")}`;
+function tabDocs(g) {
+  return [docCard(g, "reglement"), h("div", { class: "mt14" }, docCard(g, "hierarchie"))];
+}
+function docCard(g, kind) {
+  const isRules = kind === "reglement";
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton" }));
+  const load = async () => {
+    const d = await api(`/api/guilds/${g.id}/doc/${kind}`).catch((e) => ({ error: e.message }));
+    if (d.error) return card.replaceChildren(empty("😕", d.error));
+    const v = d.value || {};
+    const counter = (input, max) => {
+      const c = h("span", { class: "muted small" }, `${input.value.length} / ${max}`);
+      input.addEventListener("input", () => (c.textContent = `${input.value.length} / ${max}`));
+      return c;
+    };
+    const title = h("input", { maxlength: 256, value: v.title ?? (isRules ? "📜 Règlement du serveur" : "📊 Hiérarchie du serveur") });
+    const text = h("textarea", { maxlength: 4000, rows: 12, placeholder: isRules ? "1. Respecte tout le monde\n2. Pas de spam ni de pub\n3. …" : "@Fondateur — gère le serveur\n@Admin\n@Modérateur\n# Les membres\n@Membre" });
+    text.value = v.text ?? (isRules ? "" : d.suggestion ?? "");
+    const more = h("textarea", { maxlength: 4000, rows: 4, placeholder: "Facultatif : si le règlement est long, continue ici" });
+    more.value = v.more ?? "";
+    const image = h("input", { maxlength: 500, placeholder: "https://… (facultatif)", value: v.image ?? "" });
+    const color = h("input", { type: "color", value: hexColor(v.color) });
+    const members = h("input", { type: "checkbox", checked: v.members !== false });
+    const preview = h("div", { class: "doc-preview" });
+    const showPreview = (p, mentions) => {
+      g._mentions = { ...(g._mentions || {}), ...(mentions || {}) };
+      preview.replaceChildren(...(p ? p.map((m) => discordMessage(g, m)) : [h("p", { class: "muted center" }, isRules ? "Pas encore de règlement enregistré." : "Pas encore de hiérarchie enregistrée.")]));
+    };
+    showPreview(d.preview, d.mentions);
+
+    const body = () => (isRules
+      ? { title: title.value, text: text.value, more: more.value, image: image.value, color: color.value }
+      : { title: title.value, text: text.value, color: color.value, members: members.checked });
+    const saveBtn = h("button", { class: "btn primary", onclick: async (e) => {
+      const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/doc/${kind}`, body()), isRules ? "Règlement enregistré ✅" : "Hiérarchie enregistrée ✅").catch(() => null);
+      if (r) { showPreview(r.preview, r.mentions); publishRow.classList.remove("hidden"); delBtn.classList.remove("hidden"); }
+    } }, "💾 Enregistrer");
+    const delBtn = h("button", { class: `btn ghost danger-text ${d.value ? "" : "hidden"}`, onclick: async (e) => {
+      if (!confirm(isRules ? "Supprimer le règlement enregistré ?" : "Supprimer la hiérarchie enregistrée ?")) return;
+      const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/doc/${kind}`, { clear: true }), "Supprimé").catch(() => null);
+      if (r) load();
+    } }, "🗑 Supprimer");
+    const channel = channelSelect(g.channels, null, "— Choisis un salon —");
+    const publishRow = h("div", { class: `publish-row ${d.value ? "" : "hidden"}` },
+      channel,
+      h("button", { class: "btn", onclick: async (e) => {
+        if (!channel.value) return toast("Choisis d'abord un salon", false);
+        const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/doc/${kind}/publier`, { channelId: channel.value }), null).catch(() => null);
+        if (r) toast(isRules ? "Règlement publié 📜" : "Hiérarchie publiée 📊");
+      } }, "📤 Publier dans ce salon"));
+
+    card.replaceChildren(
+      h("div", { class: "card-head" }, h("h2", {}, isRules ? "📜 Règlement" : "📊 Hiérarchie"), h("span", { class: "pill" }, isRules ? "/reglementafficher" : "/hierarchieafficher")),
+      h("p", { class: "muted" }, isRules
+        ? "Écris le règlement de ton serveur. Les membres le voient avec /reglementafficher, ou tu le publies dans un salon."
+        : "Un rang par ligne, du plus haut au plus bas. Une ligne qui commence par le nom d'un rôle (ex. « @Admin — gère le serveur ») affiche le rôle et ses membres. Une ligne qui commence par # devient un titre."),
+      h("div", { class: "grid two doc-grid" },
+        h("div", {},
+          field("Titre", title),
+          field("Texte", text, counter(text, 4000)),
+          isRules ? field("Suite (facultatif)", more, counter(more, 4000)) : null,
+          isRules ? field("Image (lien)", image) : null,
+          h("div", { class: "doc-options" },
+            field("Couleur", color),
+            isRules ? null : h("div", { class: "check" }, sw(members), h("span", {}, "Montrer les membres de chaque rôle"))),
+          isRules ? null : h("button", { class: "btn small ghost", onclick: () => {
+            if (text.value.trim() && !confirm("Remplacer le texte par la liste des rôles du serveur ?")) return;
+            text.value = d.suggestion ?? "";
+            text.dispatchEvent(new Event("input"));
+          } }, "✨ Proposer à partir des rôles du serveur"),
+          h("div", { class: "actions mt12" }, saveBtn, delBtn)),
+        h("div", {}, h("div", { class: "muted small mb8" }, "Aperçu (après enregistrement)"), preview, publishRow)));
+  };
+  load();
+  return card;
 }
 
 /* ======================================================================

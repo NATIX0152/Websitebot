@@ -13,7 +13,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const { createRunner, CommandError } = require("./commands-runner.js");
+const { createRunner, CommandError, serialize } = require("./commands-runner.js");
 const { createDms } = require("./dms.js");
 const { createStorage } = require("./storage.js");
 const registerFeatures = require("./features.js");
@@ -665,6 +665,107 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
       })),
     };
   });
+
+  /* ---------- Règlement & hiérarchie ---------- */
+  const extFor = (command) => (extensions || []).find((e) => e.handles?.(command));
+  const KINDS = { reglement: "reglementdefinir", hierarchie: "hierarchiedefinir" };
+  const docExt = (kind) => {
+    if (!KINDS[kind]) throw new HttpError(404, "Page introuvable");
+    const ext = extFor(KINDS[kind]);
+    if (!ext) throw new HttpError(503, "Extension règlement / hiérarchie absente du bot");
+    return ext;
+  };
+  // Aperçu façon Discord + noms des membres mentionnés (pour l'afficher sur le site)
+  const previewOf = async (ext, kind, g) => {
+    const messages = await ext[kind].render(g);
+    if (!messages) return { preview: null, mentions: {} };
+    const preview = messages.map(serialize);
+    const ids = new Set(JSON.stringify(preview).match(/<@!?(\d{15,22})>/g)?.map((m) => m.replace(/\D/g, "")) ?? []);
+    const mentions = Object.fromEntries([...ids].map((id) => [id, g.members.cache.get(id)?.displayName ?? client.users.cache.get(id)?.username ?? "membre"]));
+    return { preview, mentions };
+  };
+  route("GET", "/api/guilds/:id/doc/:kind", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = docExt(params.kind);
+    const doc = ext[params.kind];
+    return { value: doc.get(g.id), ...(await previewOf(ext, params.kind, g)), suggestion: doc.suggest ? doc.suggest(g) : null };
+  });
+  route("POST", "/api/guilds/:id/doc/:kind", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = docExt(params.kind);
+    if (body.clear) {
+      ext[params.kind].clear(g.id);
+      return { value: null, preview: null, mentions: {} };
+    }
+    try {
+      const value = ext[params.kind].set(g, body, undefined);
+      return { value, ...(await previewOf(ext, params.kind, g)) };
+    } catch (err) {
+      throw bad(err.message);
+    }
+  }, { describe: ({ params, body }) => `${params.kind === "reglement" ? "Règlement" : "Hiérarchie"} ${body.clear ? "supprimé(e)" : "enregistré(e)"}` });
+  route("POST", "/api/guilds/:id/doc/:kind/publier", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = docExt(params.kind);
+    const ch = textChannel(g, body.channelId);
+    if (!ch) throw bad("Choisis un salon");
+    try {
+      const msg = await ext.post(params.kind, ch);
+      return { ok: true, url: msg?.url ?? null };
+    } catch (err) {
+      throw bad(err.rawError?.message || err.message);
+    }
+  }, { describe: ({ params, body, guild }) => `${params.kind === "reglement" ? "Règlement" : "Hiérarchie"} publié(e) dans ${chName(guild, body.channelId)}` });
+
+  /* ---------- Salons cachés (/hide) ---------- */
+  route("GET", "/api/guilds/:id/hidden", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = extFor("hide");
+    if (!ext) return { available: false, hidden: [] };
+    return { available: true, hidden: ext.hiddenChannels(g) };
+  });
+  route("POST", "/api/guilds/:id/hidden", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = extFor("hide");
+    if (!ext) throw new HttpError(503, "Extension /hide absente du bot");
+    const ch = g.channels.cache.get(snowflake(body.channelId, "Salon"));
+    if (!ch?.permissionOverwrites) throw bad("Salon introuvable");
+    const role = body.roleId ? g.roles.cache.get(snowflake(body.roleId, "Rôle")) : null;
+    try {
+      await ext.setHidden(ch, !!body.hidden, { role, reason: body.reason ? String(body.reason).slice(0, 300) : "depuis le site" });
+    } catch (err) {
+      throw bad(err.rawError?.message || err.message);
+    }
+    // Le cache se met à jour un peu après (événement Discord) : on corrige la liste tout de suite
+    const list = ext.hiddenChannels(g).filter((c) => c.id !== ch.id);
+    if (body.hidden) list.push({ id: ch.id, name: ch.name, type: ch.type, category: ch.parent?.name ?? null });
+    return { ok: true, hidden: list };
+  }, { describe: ({ body, guild }) => `${chName(guild, body.channelId)} ${body.hidden ? "caché" : "rendu visible"}` });
+
+  /* ---------- Avis des tickets ---------- */
+  const avisExt = () => (extensions || []).find((e) => e.avis);
+  route("GET", "/api/guilds/:id/avis", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = avisExt();
+    if (!ext) return { available: false };
+    const s = ext.avis.summary(g.id);
+    const names = Object.fromEntries(
+      await Promise.all([...new Set(s.reviews.flatMap((r) => [r.userId, r.claimedBy]).filter(Boolean))].map(async (id) => [id, await userInfo(id)]))
+    );
+    return {
+      available: true,
+      ...s,
+      logChannel: logger.channelsOf(g.id).avis ?? null,
+      reviews: s.reviews.map((r) => ({ ...r, user: names[r.userId] ?? null, claimedByName: r.claimedBy ? names[r.claimedBy]?.name ?? null : null })),
+    };
+  });
+  route("POST", "/api/guilds/:id/avis", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = avisExt();
+    if (!ext) throw new HttpError(503, "Extension avis absente du bot");
+    ext.avis.setEnabled(g.id, !!body.enabled);
+    return { ok: true };
+  }, { describe: ({ body }) => `Avis des tickets ${body.enabled ? "activés" : "désactivés"}` });
 
   registerFeatures({ route, client, store, storage, getGuild, userInfo, bad, HttpError, dataDir, flushBot: flush, snowflake });
 

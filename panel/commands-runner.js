@@ -345,6 +345,8 @@ function createRunner({ client, commands, ui, PermissionFlagsBits }) {
         if (publicMessage) await publicMessage.delete().catch(() => {});
       },
       async showModal() {
+        if (name === "reglementdefinir" || name === "hierarchiedefinir")
+          throw new CommandError("Sur le site, le règlement et la hiérarchie se modifient dans l'onglet « 📜 Règlement & hiérarchie » de ce serveur");
         throw new CommandError("Cette commande ouvre un formulaire Discord : utilise-la directement sur Discord");
       },
       async respond() {},
@@ -398,4 +400,4 @@ function createRunner({ client, commands, ui, PermissionFlagsBits }) {
   return { list, run, CommandError };
 }
 
-module.exports = { createRunner, CommandError, T };
+module.exports = { createRunner, CommandError, T, serialize };

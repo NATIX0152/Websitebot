@@ -12,9 +12,10 @@ Ton bot Discord, avec un **panneau web** pour le gérer à distance depuis ton n
 | 🌐 **Serveurs** | Rechercher un serveur, puis pour chacun : |
 | ↳ 📋 Infos | **Graphiques** des messages, arrivées et départs par jour (7, 30 ou 90 jours), statistiques, faire quitter le serveur au bot. |
 | ↳ 👥 Membres | Rechercher un membre (pseudo ou ID) et ouvrir **sa fiche** : rôles, avertissements, niveau, argent, activité, date d'arrivée. Boutons pour avertir, mute, unmute, expulser, bannir, débannir, retirer un avertissement, donner ou retirer un rôle, de l'argent ou de l'XP. |
-| ↳ 🔨 Modération | **Sanctions automatiques** (ex. 3 avertissements → mute 1 h), liste des membres avertis, **liste des bannis** avec bouton Débannir, outils rapides (`/clear`, `/lock`…). |
+| ↳ 🔨 Modération | **Sanctions automatiques** (ex. 3 avertissements → mute 1 h), liste des membres avertis, **salons cachés** (cacher un salon, le rendre visible), **liste des bannis** avec bouton Débannir, outils rapides (`/clear`, `/lock`…). |
 | ↳ 🏆 Classements | Voir en direct les images de `/classementmessage` et `/classementvocal`, les télécharger ou les **publier** dans un salon. |
-| ↳ 🎉 Giveaways & tickets | **Drops** (lancer, voir qui a gagné), giveaways en cours et terminés (terminer, relancer le tirage, en lancer un), **tickets ouverts** (fermer), configuration des tickets. |
+| ↳ 🎉 Giveaways & tickets | **Drops** (lancer, voir qui a gagné), giveaways en cours et terminés (terminer, relancer le tirage, en lancer un), **tickets ouverts** (fermer), configuration des tickets, **avis des tickets** (note moyenne, répartition des étoiles, commentaires, activer ou couper les demandes d'avis). |
+| ↳ 📜 Règlement & hiérarchie | Écrire le **règlement** et la **hiérarchie**, voir l'aperçu façon Discord et les **publier** dans un salon. |
 | ↳ ⌨️ Commandes | **Exécuter toutes les commandes slash du bot** (`/warn`, `/ban`, `/clear`, `/lock`, `/giveaway`, `/say`, `/eco`…) comme si tu les tapais sur Discord. |
 | ↳ 🛡️ Protections | Activer ou désactiver l'anti-raid, l'anti-nuke, l'anti-lien, l'anti-spam et l'anti-insulte. Gérer la liste blanche et les mots interdits. |
 | ↳ 📜 Logs | Choisir le salon de chaque type de logs. |
@@ -152,6 +153,36 @@ Depuis la page **💬 Messages privés**, tu parles aux membres **en message pri
 - Le membre doit accepter les MP des membres de votre serveur commun, sinon le site affiche « Ce membre n'accepte pas les messages privés du bot ».
 - Rien à activer sur le portail développeur Discord : recevoir les MP n'a pas besoin d'intent privilégié.
 
+## Cacher un salon
+
+- **`/hide`** cache un salon : il passe en privé et @everyone ne le voit plus. Option `salon` (par défaut celui où tu tapes la commande), option `role` pour laisser un rôle le voir (ex. @Staff), option `raison`.
+- **`/unhide`** le rend de nouveau visible.
+- Les rôles qui avaient déjà un accès précis au salon et les administrateurs le voient toujours.
+- Il faut la permission **Gérer les salons**. Sur le site : onglet 🔨 Modération → **Salons cachés**.
+
+## Règlement et hiérarchie
+
+- **`/reglementdefinir`** ouvre un formulaire pour écrire le règlement : titre, texte, suite (si c'est long), image et couleur. **`/reglementafficher`** l'affiche.
+- **`/hierarchiedefinir`** ouvre un formulaire pour écrire la hiérarchie, déjà rempli avec les rôles du serveur. Écris **un rang par ligne**, du plus haut au plus bas :
+  ```
+  # Direction
+  @Fondateur — gère le serveur
+  @Admin
+  # Équipe
+  @Modérateur — surveille le chat
+  ```
+  Une ligne qui commence par le nom d'un rôle devient la mention du rôle, avec la liste de ses membres en dessous. Une ligne qui commence par `#` devient un titre. **`/hierarchieafficher`** l'affiche (option `membres` pour cacher la liste des membres).
+- Les commandes « définir » demandent la permission **Gérer le serveur**. Pour « afficher » : avec la permission **Gérer les messages**, le règlement est posté dans le salon (ou celui de l'option `salon`). Sans cette permission, le membre est le seul à le voir.
+- Sur le site : onglet **📜 Règlement & hiérarchie**, avec l'aperçu et le bouton **Publier dans ce salon**.
+
+## Avis des tickets
+
+- Quand un ticket est fermé, le bot envoie **en MP à toutes les personnes du ticket** (l'auteur, les membres ajoutés et ceux qui ont écrit dedans) un message avec **5 boutons ⭐ de 1 à 5**.
+- Après le clic, une petite fenêtre propose d'ajouter un **commentaire, facultatif** : on peut la laisser vide et cliquer sur Envoyer.
+- Chaque avis part dans le salon de logs **⭐ Avis tickets**, avec la note, le commentaire, le membre, le numéro du ticket, qui l'a pris en charge et qui l'a fermé. Choisis ce salon avec `/logs` ou dans l'onglet 📜 Logs du site (`/logs creer` le crée tout seul).
+- Une seule note par personne et par ticket. Les demandes restent valables 30 jours.
+- Sur le site : onglet 🎉 Giveaways & tickets → **Avis des tickets**, avec la note moyenne, les commentaires et un interrupteur pour couper les demandes d'avis.
+
 ## Organisation des fichiers
 
 ```
@@ -163,7 +194,7 @@ panel/storage.js         fichiers du panneau : connexions, historique, statistiq
 panel/backup.js          création et restauration des sauvegardes
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (ex. /classementvocal), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```
