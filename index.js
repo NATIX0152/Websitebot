@@ -82293,6 +82293,7 @@ var extensions = [];
         canvas: require_canvas(),
         weeklyboard,
         logger: require_logger(),
+        store: require_store(),
         dataDir: require_paths().DATA_DIR
       });
       extensions.push(ext);

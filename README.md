@@ -169,6 +169,14 @@ Depuis la page **💬 Messages privés**, tu parles aux membres **en message pri
 - Les rôles qui avaient déjà un accès précis au salon et les administrateurs le voient toujours.
 - Il faut la permission **Gérer les salons**. Sur le site : onglet 🔨 Modération → **Salons cachés**.
 
+## Recréer un salon (/renew)
+
+- **`/renew`** supprime un salon puis le recrée **à l'identique** : même nom, même catégorie, même place, mêmes permissions, même sujet et même mode lent. **Tous les messages sont effacés.**
+- Option `salon` (par défaut celui où tu tapes la commande). Le bot demande une confirmation avec un bouton **♻️ Recréer le salon**. L'option `confirmer:oui` recrée tout de suite.
+- Les réglages du bot qui visaient l'ancien salon (salons de logs, bienvenue, annonces de niveau…) passent automatiquement sur le nouveau.
+- Il faut la permission **Gérer les salons**. Sur le site : onglet 🔨 Modération → **♻️ Recréer un salon**.
+- Discord interdit de supprimer le salon des règles et celui des mises à jour d'un serveur communautaire : `/renew` ne marche pas sur ces deux-là.
+
 ## Règlement et hiérarchie
 
 - **`/reglementdefinir`** ouvre un formulaire pour écrire le règlement : titre, texte, suite (si c'est long), image et couleur. **`/reglementafficher`** l'affiche.
@@ -212,7 +220,7 @@ panel/storage.js         fichiers du panneau : connexions, historique, statistiq
 panel/backup.js          création et restauration des sauvegardes
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```
