@@ -161,11 +161,65 @@ function paintStatus(s) {
   const want = s.avatar || DEFAULT_AVATAR;
   if (img.getAttribute("src") !== want) img.src = want;
   $("#bot-name").textContent = s.tag || "Bot";
+  const [label, cls] = botState(s);
   $("#bot-dot").className = `dot ${s.online ? "ok" : "off"}`;
   const st = $("#bot-state");
-  st.textContent = s.online ? `En ligne · ${s.ping} ms` : "Hors ligne";
-  st.className = `pill ${s.online ? "ok" : "off"}`;
+  st.textContent = s.online && !s.power ? `En ligne · ${s.ping} ms` : label;
+  st.className = `pill ${cls}`;
   return s;
+}
+/** Texte et couleur de l'état du bot. */
+function botState(s) {
+  if (s.power === "starting") return ["Connexion…", "warn"];
+  if (s.power === "stopping") return ["Mise hors ligne…", "warn"];
+  if (s.online) return ["En ligne", "ok"];
+  if (s.offline) return ["Hors ligne (en pause)", "off"];
+  return ["Hors ligne", "off"];
+}
+
+/** Bouton qui met le bot en ligne ou hors ligne. */
+function powerButton(s0, size = "") {
+  const btn = h("button", { class: "btn" });
+  const paint = (s) => {
+    const goingOnline = !s.online;
+    btn.className = `btn ${size} ${goingOnline ? "primary" : "danger"}`;
+    btn.textContent = s.power ? "⏳ Patiente…" : goingOnline ? "▶️ Mettre en ligne" : "⏸️ Mettre hors ligne";
+    btn.disabled = !!s.power;
+    btn.dataset.target = goingOnline ? "on" : "off";
+  };
+  btn.addEventListener("click", async () => {
+    const online = btn.dataset.target === "on";
+    if (!online && !confirm("Mettre le bot hors ligne ?\n\nIl n'apparaîtra plus en ligne sur Discord et ne répondra plus aux commandes, jusqu'à ce que tu le remettes en ligne ici. Le site reste accessible.")) return;
+    try {
+      const r = await act(btn, () => api("/api/power", { online }), online ? "Connexion du bot à Discord…" : "Mise hors ligne du bot…");
+      paint({ ...lastStatus, power: online ? "starting" : "stopping" });
+      if (r.restarting) {
+        live.close();
+        await waitFor((s) => (online ? s.online : s.offline && !s.power), 5000);
+        live.connect();
+      } else if (online) {
+        await waitFor((s) => s.online, 2000, 45);
+      }
+      const s = await refreshStatus().catch(() => null);
+      if (s) {
+        toast(s.online ? "Le bot est en ligne ✅" : "Le bot est hors ligne ⏸️", online === !!s.online);
+        router();
+      }
+    } catch {}
+  });
+  paint(s0);
+  return { el: btn, paint };
+}
+/** Attend que le statut du bot vérifie `check` (le site peut être coupé pendant un redémarrage). */
+async function waitFor(check, every = 5000, tries = 36) {
+  for (let i = 0; i < tries; i++) {
+    await new Promise((r) => setTimeout(r, every));
+    try {
+      const s = await refreshStatus();
+      if (check(s)) return s;
+    } catch {}
+  }
+  return null;
 }
 
 /* ---------- Pages ---------- */
@@ -195,7 +249,14 @@ async function pageDashboard() {
   fillStats(s0);
 
   const heroDot = h("span", { class: `dot ${s0.online ? "ok" : "off"}` });
-  const heroPill = h("span", { class: `pill ${s0.online ? "ok" : "off"}` }, s0.online ? "En ligne" : "Hors ligne");
+  const heroPill = h("span", { class: `pill ${botState(s0)[1]}` }, botState(s0)[0]);
+  const power = powerButton(s0);
+  const power2 = powerButton(s0, "small");
+  const heroText = (s) => (s.online ? "Tout fonctionne. Voici l'état de ton bot en direct."
+    : s.power ? "Changement en cours, patiente quelques secondes…"
+    : s.offline ? "Le bot est en pause : il n'est pas connecté à Discord. Clique sur « Mettre en ligne » pour le relancer."
+    : "Le bot n'est pas connecté à Discord.");
+  const heroSub = h("div", { class: "muted" }, heroText(s0));
   const hero = h(
     "div",
     { class: "hero" },
@@ -204,12 +265,13 @@ async function pageDashboard() {
       "div",
       { class: "info" },
       h("h1", {}, s0.tag || "Ton bot"),
-      h("div", { class: "muted" }, s0.online ? "Tout fonctionne. Voici l'état de ton bot en direct." : "Le bot n'est pas connecté à Discord."),
+      heroSub,
       h("div", { class: "meta" }, heroPill, h("span", { class: "pill brand" }, plural(s0.guilds, "serveur")), h("span", { class: "pill" }, `ID ${s0.id || "?"}`))
     ),
     h(
       "div",
       { class: "actions" },
+      power.el,
       s0.invite ? h("a", { class: "btn primary", href: s0.invite, target: "_blank", rel: "noopener" }, "➕ Inviter le bot") : null
     )
   );
@@ -227,7 +289,7 @@ async function pageDashboard() {
         h("div", { class: "card-head" }, h("h2", {}, "🌐 Tes serveurs"), h("a", { href: "#/serveurs" }, "Tout voir →")),
         top.length
           ? h("div", { class: "guild-list" }, top.map(guildCard))
-          : empty("📭", "Le bot n'est sur aucun serveur. Invite-le avec le bouton en haut.")
+          : empty("📭", s0.online ? "Le bot n'est sur aucun serveur. Invite-le avec le bouton en haut." : "Les serveurs s'affichent quand le bot est en ligne.")
       ),
       h(
         "div",
@@ -237,7 +299,8 @@ async function pageDashboard() {
           h("button", { class: "btn small", onclick: (e) => act(e.target, () => api("/api/commands/reload", {}), "Commandes slash rechargées ✅") }, "Recharger")),
         settingRow("🎭", "Changer le statut", "Statut et activité affichés sur Discord.", h("a", { class: "btn small", href: "#/statut" }, "Ouvrir")),
         settingRow("🖥️", "Voir la console", "Ce que le bot écrit, en direct.", h("a", { class: "btn small", href: "#/console" }, "Ouvrir")),
-        settingRow("⏻", "Arrêter le bot", "Il faudra le relancer depuis ton hébergeur.", h("button", { class: "btn small danger", onclick: stopBot }, "Arrêter"))
+        settingRow("⏯️", "En ligne / hors ligne", "Met le bot en pause sur Discord sans couper le site.", power2.el),
+        settingRow("⏻", "Arrêter complètement", "Coupe aussi le site. Il faudra le relancer depuis ton hébergeur.", h("button", { class: "btn small danger", onclick: stopBot }, "Arrêter"))
       )
     )
   );
@@ -245,8 +308,11 @@ async function pageDashboard() {
   const onStatus = (s) => {
     fillStats(s);
     heroDot.className = `dot ${s.online ? "ok" : "off"}`;
-    heroPill.className = `pill ${s.online ? "ok" : "off"}`;
-    heroPill.textContent = s.online ? "En ligne" : "Hors ligne";
+    heroPill.className = `pill ${botState(s)[1]}`;
+    heroPill.textContent = botState(s)[0];
+    heroSub.textContent = heroText(s);
+    power.paint(s);
+    power2.paint(s);
   };
   pageCleanup.push(live.on("status", onStatus));
   // Secours si le temps réel ne passe pas (proxy de l'hébergeur…)
@@ -1711,18 +1777,12 @@ async function pageBackup() {
 }
 async function waitForRestart() {
   live.close();
-  for (let i = 0; i < 60; i++) {
-    await new Promise((r) => setTimeout(r, 5000));
-    try {
-      const s = await api("/api/status");
-      if (s.online) {
-        toast("Le bot est de retour ✅");
-        live.connect();
-        location.hash = "#/";
-        return router();
-      }
-    } catch {}
-  }
+  const s = await waitFor((x) => x.online || x.offline, 5000, 60);
+  if (!s) return;
+  toast("Le bot est de retour ✅");
+  live.connect();
+  location.hash = "#/";
+  router();
 }
 
 start();

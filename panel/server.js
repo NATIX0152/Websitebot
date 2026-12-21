@@ -164,7 +164,7 @@ const snowflake = (v, name = "ID") => {
   return v;
 };
 
-module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir, commands, ui, flush }) {
+module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir, commands, ui, flush, login, shutdown }) {
   const { ChannelType, ActivityType, EmbedBuilder, PermissionFlagsBits } = discord;
   const ACTIVITY_TYPES = {
     joue: ActivityType.Playing,
@@ -186,9 +186,34 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return runner;
   };
 
+  /* ---------- En ligne / hors ligne ---------- */
+  // Le choix est gardé dans data/panel-power.json : un bot mis hors ligne le reste après un redémarrage.
+  const powerFile = path.join(dataDir, "panel-power.json");
+  let power = { offline: false, identity: null };
+  try {
+    power = { ...power, ...JSON.parse(fs.readFileSync(powerFile, "utf8")) };
+  } catch {}
+  const savePower = () => {
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(powerFile, JSON.stringify(power, null, 2));
+    } catch (err) {
+      console.error("[Panneau] Impossible d'enregistrer l'état en ligne/hors ligne :", err.message);
+    }
+  };
+  let powerBusy = null; // "starting" | "stopping"
+  let everLoggedIn = false;
+  if (power.offline) console.log("⏸️  Bot hors ligne (mis en pause depuis le panneau) : seul le panneau web est démarré.");
+  client.on(discord.Events.ClientReady, (c) => {
+    everLoggedIn = true;
+    powerBusy = null;
+    power.identity = { tag: c.user.tag, id: c.user.id, avatar: c.user.displayAvatarURL({ size: 256 }) };
+    savePower();
+  });
+
   function getGuild(id) {
     const g = client.guilds.cache.get(id);
-    if (!g) throw new HttpError(404, "Serveur introuvable (le bot n'y est pas)");
+    if (!g) throw new HttpError(404, power.offline ? "Le bot est hors ligne : remets-le en ligne depuis le tableau de bord" : "Serveur introuvable (le bot n'y est pas)");
     return g;
   }
   function textChannel(guild, id) {
@@ -246,11 +271,14 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
   function status() {
     const u = client.user;
     const ready = client.isReady();
+    const known = power.identity || {};
     return {
       online: ready,
-      tag: u?.tag ?? null,
-      id: u?.id ?? null,
-      avatar: u?.displayAvatarURL({ size: 256 }) ?? null,
+      offline: power.offline,
+      power: powerBusy,
+      tag: u?.tag ?? known.tag ?? null,
+      id: u?.id ?? known.id ?? null,
+      avatar: u?.displayAvatarURL({ size: 256 }) ?? known.avatar ?? null,
       ping: ready ? client.ws.ping : null,
       uptime: ready ? client.uptime : 0,
       processUptime: Date.now() - startedAt,
@@ -420,6 +448,62 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     console.log("[Panneau] Commandes slash ré-enregistrées");
     return { ok: true };
   });
+
+  route("POST", "/api/power", async ({ body }) => {
+    if (typeof body.online !== "boolean") throw bad("online doit être true ou false");
+    if (powerBusy) throw bad(powerBusy === "starting" ? "Le bot est déjà en train de se connecter" : "Le bot est déjà en train de s'arrêter");
+
+    if (body.online) {
+      if (client.isReady()) return { ok: true, already: true };
+      if (!login) throw new HttpError(501, "Relance outils/ajouter-panel.js sur index.js pour activer cette fonction");
+      power.offline = false;
+      savePower();
+      if (everLoggedIn) {
+        // Le client a déjà servi dans ce processus : on redémarre pour repartir proprement
+        console.log("[Panneau] Remise en ligne demandée : redémarrage du bot…");
+        restart();
+        return { ok: true, restarting: true };
+      }
+      powerBusy = "starting";
+      console.log("[Panneau] Remise en ligne du bot demandée depuis le panneau…");
+      try {
+        await login();
+      } catch (err) {
+        powerBusy = null;
+        power.offline = true;
+        savePower();
+        const msg = /intents/i.test(err.message) ? "Discord refuse la connexion : active SERVER MEMBERS et MESSAGE CONTENT dans le portail développeur (Bot → Privileged Gateway Intents)"
+          : /token/i.test(err.code ?? "") || /token/i.test(err.message) ? "Token invalide : vérifie DISCORD_TOKEN" : `Connexion impossible : ${err.message}`;
+        console.error(`[Panneau] ${msg}`);
+        throw bad(msg);
+      }
+      // Le bot finit de se connecter en arrière-plan (événement « prêt »)
+      setTimeout(() => { if (powerBusy === "starting" && !client.isReady()) powerBusy = null; }, 60000).unref();
+      return { ok: true };
+    }
+
+    power.offline = true;
+    savePower();
+    if (!client.isReady() && !everLoggedIn) return { ok: true, already: true };
+    console.log("[Panneau] Mise hors ligne du bot demandée depuis le panneau…");
+    restart();
+    return { ok: true, restarting: true };
+  }, { describe: ({ body }) => (body.online ? "Bot mis en ligne" : "Bot mis hors ligne") });
+
+  // Arrêt propre (données enregistrées, salon de statut mis à jour), puis redémarrage par l'hébergeur.
+  // Au redémarrage, le bot lit data/panel-power.json et reste hors ligne si besoin.
+  function restart() {
+    powerBusy = power.offline ? "stopping" : "starting";
+    setTimeout(async () => {
+      try {
+        await (shutdown ? shutdown() : flush?.());
+      } catch (err) {
+        console.error("[Panneau] Erreur pendant l'arrêt :", err.message);
+      }
+      storage.flushAll();
+      process.exit(1);
+    }, 400);
+  }
 
   route("POST", "/api/stop", () => {
     console.log("[Panneau] Arrêt demandé depuis le panneau web");
@@ -642,6 +726,7 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
 
   return {
     presence: () => (forcedPresence ? forcedPresence.presence : null),
+    startOffline: () => power.offline,
     server,
   };
 };

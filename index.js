@@ -82290,6 +82290,19 @@ var panel = null;
         weeklyboard.flush();
         invites._flush();
       },
+      // Mettre le bot en ligne / hors ligne depuis le panneau
+      login: () => client.login(TOKEN),
+      shutdown: async () => {
+        activity.flush();
+        levels.flush();
+        invites._flush();
+        weeklyboard.flush();
+        if (client.isReady()) {
+          await Promise.race([statusvoice.shutdown(client), new Promise((r) => setTimeout(r, 5e3))]);
+          await new Promise((r) => setTimeout(r, 300));
+          await client.destroy();
+        }
+      },
       dataDir: require_paths().DATA_DIR
     });
   } catch (err) {
@@ -82472,7 +82485,7 @@ process.on("unhandledRejection", (err) => {
   console.error("Erreur non gérée :", err);
 });
 require_canvas().init();
-client.login(TOKEN).catch((err) => {
+(panel?.startOffline?.() ? new Promise(() => {}) : client.login(TOKEN)).catch((err) => {
   if (/disallowed intents/i.test(err.message)) {
     console.error(
       "\n❌ Discord refuse la connexion : il faut activer 2 options sur le portail développeur.\n   https://discord.com/developers/applications → ton application → Bot → Privileged Gateway Intents\n   ✔ SERVER MEMBERS INTENT\n   ✔ MESSAGE CONTENT INTENT\n   Enregistre, puis relance le bot.\n"

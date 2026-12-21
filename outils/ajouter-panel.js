@@ -20,6 +20,8 @@ const MARK = "// ==== Panneau web ====";
 const END_MARK = "// =======================";
 const RESTORE_MARK = "// ==== Panneau web : restauration ====";
 const RESTORE_END = "// ==== fin restauration ====";
+const LOGIN_OLD = "client.login(TOKEN).catch(";
+const LOGIN_NEW = "(panel?.startOffline?.() ? new Promise(() => {}) : client.login(TOKEN)).catch(";
 const PRESENCE = "    const forced = panel?.presence?.();\n    if (forced) return c.user.setPresence(forced);\n";
 
 function replaceOnce(search, replacement, label) {
@@ -47,6 +49,7 @@ if (process.argv.includes("--sans-token")) {
 // 0) Retirer un éventuel ancien branchement
 const hadOld = removeBlock(MARK, END_MARK) | removeBlock(RESTORE_MARK, RESTORE_END);
 code = code.split(PRESENCE).join("");
+code = code.split(LOGIN_NEW).join(LOGIN_OLD);
 if (hadOld) console.log("🔁 Ancien branchement du panneau retiré.");
 
 // 1) Appliquer une restauration en attente AVANT que les modules du bot lisent leurs fichiers
@@ -92,6 +95,19 @@ var panel = null;
         weeklyboard.flush();
         invites._flush();
       },
+      // Mettre le bot en ligne / hors ligne depuis le panneau
+      login: () => client.login(TOKEN),
+      shutdown: async () => {
+        activity.flush();
+        levels.flush();
+        invites._flush();
+        weeklyboard.flush();
+        if (client.isReady()) {
+          await Promise.race([statusvoice.shutdown(client), new Promise((r) => setTimeout(r, 5e3))]);
+          await new Promise((r) => setTimeout(r, 300));
+          await client.destroy();
+        }
+      },
       dataDir: require_paths().DATA_DIR
     });
   } catch (err) {
@@ -109,6 +125,9 @@ replaceOnce(
   "  const update = () => {\n" + PRESENCE + "    const members = c.guilds.cache.reduce(",
   "startPresence → update"
 );
+
+// 4) Démarrer hors ligne si le bot a été mis hors ligne depuis le panneau
+replaceOnce(LOGIN_OLD, LOGIN_NEW, "client.login(TOKEN)");
 
 if (code === original) console.log("ℹ️  Rien à changer.");
 else {

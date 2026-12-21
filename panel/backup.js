@@ -11,7 +11,7 @@ const path = require("path");
 
 const FORMAT = "discord-bot-backup";
 // Fichiers propres au panneau : jamais sauvegardés ni écrasés
-const SKIP = new Set(["panel-password.txt", "panel-sessions.json", ".restore"]);
+const SKIP = new Set(["panel-password.txt", "panel-sessions.json", "panel-power.json", ".restore"]);
 const MAX_FILES = 2000;
 
 function walk(dir, base = dir, out = []) {

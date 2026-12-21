@@ -8,7 +8,7 @@ Ton bot Discord, avec un **panneau web** pour le gérer à distance depuis ton n
 
 | Page | Ce que tu peux faire |
 |---|---|
-| 📊 **Tableau de bord** | Voir si le bot est en ligne, sa latence, son nombre de serveurs et de membres, sa mémoire. Recharger les commandes slash. Arrêter le bot. |
+| 📊 **Tableau de bord** | Voir si le bot est en ligne, sa latence, son nombre de serveurs et de membres, sa mémoire. **Mettre le bot en ligne ou hors ligne** (le site reste accessible). Recharger les commandes slash. Arrêter complètement le bot. |
 | 🌐 **Serveurs** | Rechercher un serveur, puis pour chacun : |
 | ↳ 📋 Infos | **Graphiques** des messages, arrivées et départs par jour (7, 30 ou 90 jours), statistiques, faire quitter le serveur au bot. |
 | ↳ 👥 Membres | Rechercher un membre (pseudo ou ID) et ouvrir **sa fiche** : rôles, avertissements, niveau, argent, activité, date d'arrivée. Boutons pour avertir, mute, unmute, expulser, bannir, débannir, retirer un avertissement, donner ou retirer un rôle, de l'argent ou de l'XP. |
@@ -79,6 +79,12 @@ Les réglages sont ceux que tu changes déjà avec les commandes slash : modifie
 4. **Ouvre le panneau** dans ton navigateur :
    - sur ton PC : http://localhost:3000
    - sur un hébergeur : `http://ADRESSE_DU_SERVEUR:PORT`. L'adresse et le port sont affichés dans le tableau de bord de ton hébergeur, souvent sous « Network » ou « Allocations ».
+
+## Mettre le bot en ligne ou hors ligne
+
+Sur le tableau de bord, le bouton **⏸️ Mettre hors ligne** déconnecte le bot de Discord : il apparaît hors ligne et ne répond plus aux commandes. Le site, lui, reste accessible. Le bouton **▶️ Mettre en ligne** le reconnecte.
+- Le choix est gardé : un bot mis hors ligne **reste hors ligne** même si l'hébergeur le redémarre.
+- Pour se mettre hors ligne, le bot enregistre ses données puis redémarre. Sur Render, ça prend environ 1 minute. Sur ton PC, relance `node index.js` : seul le site démarre, et tu remets le bot en ligne depuis le site.
 
 ## Garder les données sur Render
 
