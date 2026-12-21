@@ -82259,7 +82259,7 @@ var client = new Client2({
   // Partials : réagir sur un message envoyé avant le dernier redémarrage
   partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User]
 });
-// ==== Panneau web ====
+// ==== Panneau web ==== // panneau v2
 var panel = null;
 (() => {
   const panelFile = require("path").join(require_paths().ROOT, "panel", "server.js");
@@ -82271,6 +82271,8 @@ var panel = null;
       store: require_store(),
       logger: require_logger(),
       registerCommands: (g) => registerCommands(g),
+      commands,
+      ui,
       dataDir: require_paths().DATA_DIR
     });
   } catch (err) {

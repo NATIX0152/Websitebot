@@ -10,6 +10,7 @@ Ton bot Discord, avec un **panneau web** pour le gérer à distance depuis ton n
 |---|---|
 | 📊 **Tableau de bord** | Voir si le bot est en ligne, sa latence, son nombre de serveurs et de membres, sa mémoire. Recharger les commandes slash. Arrêter le bot. |
 | 🌐 **Serveurs** | Rechercher un serveur, puis pour chacun : |
+| ↳ ⌨️ Commandes | **Exécuter toutes les commandes slash du bot** (`/warn`, `/ban`, `/clear`, `/lock`, `/giveaway`, `/say`, `/eco`…) comme si tu les tapais sur Discord. |
 | ↳ 🛡️ Protections | Activer ou désactiver l'anti-raid, l'anti-nuke, l'anti-lien, l'anti-spam et l'anti-insulte. Gérer la liste blanche et les mots interdits. |
 | ↳ 📜 Logs | Choisir le salon de chaque type de logs. |
 | ↳ 👋 Arrivées / départs | Activer les messages, choisir le salon, modifier le texte, le titre et la couleur de l'image. |
@@ -21,10 +22,25 @@ Ton bot Discord, avec un **panneau web** pour le gérer à distance depuis ton n
 
 <details><summary>Plus de captures</summary>
 
+![Commandes depuis le site](docs/commandes.png)
 ![Protections](docs/protections.png)
 ![Envoyer un message, avec aperçu en direct](docs/message.png)
 
 </details>
+
+### Les commandes depuis le site
+
+Dans un serveur, ouvre l'onglet **⌨️ Commandes**, choisis une commande, remplis les options puis clique sur **Exécuter** :
+- le site lance **la vraie commande du bot** : mêmes vérifications, mêmes logs, mêmes sanctions automatiques que sur Discord ;
+- **les réponses privées** (celles que toi seul verrais sur Discord) s'affichent dans le site ;
+- **les réponses publiques** sont postées dans le salon choisi dans « Salon où la commande est tapée » ;
+- la commande est exécutée **au nom du propriétaire du serveur**. Pour qu'elle le soit à ton nom, ajoute `PANEL_DISCORD_ID=ton_id_discord` dans les variables d'environnement. Pour copier ton ID : Discord → Paramètres → Avancés → Mode développeur, puis clic droit sur ton pseudo → Copier l'identifiant.
+
+Ce qui ne marche pas depuis le site :
+- `/ticket` : la commande ouvre un formulaire Discord ;
+- les options qui demandent un **fichier**, comme une image de fond.
+
+Pour ces deux cas, utilise Discord directement.
 
 Les réglages sont ceux que tu changes déjà avec les commandes slash : modifier quelque chose dans le panneau revient à le faire sur Discord, et inversement.
 

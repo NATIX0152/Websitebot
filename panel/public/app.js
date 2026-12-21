@@ -274,6 +274,7 @@ async function pageGuilds() {
 
 const GUILD_TABS = [
   ["infos", "📋 Infos"],
+  ["commandes", "⌨️ Commandes"],
   ["protections", "🛡️ Protections"],
   ["logs", "📜 Logs"],
   ["bienvenue", "👋 Arrivées / départs"],
@@ -291,7 +292,7 @@ async function pageGuild(id, tab = "infos") {
     { class: "tabs" },
     GUILD_TABS.map(([key, label]) => h("button", { class: key === tab ? "active" : "", onclick: () => (location.hash = `#/serveurs/${id}/${key}`) }, label))
   );
-  const renderers = { infos: tabInfos, protections: tabProtections, logs: tabLogs, bienvenue: tabWelcome, niveaux: tabLevels, message: tabMessage };
+  const renderers = { commandes: tabCommands, infos: tabInfos, protections: tabProtections, logs: tabLogs, bienvenue: tabWelcome, niveaux: tabLevels, message: tabMessage };
   body.append(...[].concat((renderers[tab] || tabInfos)(g, reload)));
   show(
     h("a", { class: "back", href: "#/serveurs" }, "← Tous les serveurs"),
@@ -528,7 +529,7 @@ function tabMessage(g) {
   const pText = h("div", { class: "text" });
   const pEmbedTitle = h("div", { class: "etitle" });
   const pEmbedText = h("div", { class: "text" });
-  const pEmbed = h("div", { class: "dembed hidden" }, pEmbedTitle, pEmbedText);
+  const pEmbed = h("div", { class: "dembed hidden" }, h("div", { class: "dembed-main" }, pEmbedTitle, pEmbedText));
   const pChannel = h("div", { class: "preview-label" });
   const preview = h(
     "div",
@@ -740,3 +741,323 @@ async function start() {
   }, 30000);
 }
 start();
+
+/* ======================================================================
+ * Onglet « Commandes » : exécuter les commandes slash du bot depuis le site
+ * ====================================================================== */
+const OPT = { SUB: 1, GROUP: 2, STRING: 3, INTEGER: 4, BOOLEAN: 5, USER: 6, CHANNEL: 7, ROLE: 8, MENTIONABLE: 9, NUMBER: 10, ATTACHMENT: 11 };
+const CHANNEL_ICONS = { 0: "#", 2: "🔊", 4: "📁", 5: "📢", 13: "🎙️", 15: "💬" };
+const lastChannelKey = (gid) => `panel:lastChannel:${gid}`;
+
+function tabCommands(g) {
+  const root = h("div", {}, h("div", { class: "grid two" }, h("div", { class: "skeleton" }), h("div", { class: "skeleton" })));
+  api(`/api/guilds/${g.id}/commands`)
+    .then((data) => root.replaceChildren(commandsView(g, data)))
+    .catch((e) => root.replaceChildren(h("div", { class: "card" }, empty("😕", e.message))));
+  return root;
+}
+
+function commandsView(g, data) {
+  const defs = new Map(data.definitions.map((d) => [d.name, d]));
+  const listBox = h("div", { class: "cmd-list" });
+  const formBox = h("div", { class: "card cmd-form" }, empty("👈", "Choisis une commande dans la liste."));
+  const results = h("div", { class: "cmd-results" });
+  const search = h("input", { type: "search", placeholder: "Rechercher une commande…" });
+  let selected = null;
+
+  const renderList = () => {
+    const q = search.value.trim().toLowerCase().replace(/^\//, "");
+    const blocks = data.categories
+      .map((cat) => {
+        const cmds = cat.commands.filter((n) => !q || n.includes(q) || (defs.get(n)?.description || "").toLowerCase().includes(q));
+        if (!cmds.length) return null;
+        return h(
+          "div",
+          { class: "cmd-cat" },
+          h("div", { class: "cmd-cat-title" }, `${cat.emoji} ${cat.name}`),
+          cmds.map((n) =>
+            h(
+              "button",
+              { class: `cmd-item ${selected === n ? "active" : ""}`, type: "button", onclick: () => { selected = n; renderList(); renderForm(n); } },
+              h("span", { class: "cmd-name" }, `/${n}`),
+              h("span", { class: "cmd-desc" }, defs.get(n)?.description || "")
+            )
+          )
+        );
+      })
+      .filter(Boolean);
+    listBox.replaceChildren(...(blocks.length ? blocks : [empty("🔍", "Aucune commande trouvée.")]));
+  };
+  search.addEventListener("input", renderList);
+
+  function renderForm(name) {
+    const def = defs.get(name);
+    results.replaceChildren();
+    // Sous-commandes (et groupes) à plat : "groupe sous-commande"
+    const subs = [];
+    for (const o of def.options || []) {
+      if (o.type === OPT.SUB) subs.push({ group: null, sub: o.name, desc: o.description, options: o.options || [] });
+      if (o.type === OPT.GROUP) for (const s of o.options || []) subs.push({ group: o.name, sub: s.name, desc: s.description, options: s.options || [] });
+    }
+    let current = subs[0] || { group: null, sub: null, options: def.options || [] };
+    const fieldsBox = h("div");
+    const inputs = new Map();
+
+    const channel = channelSelect(g.channels, localStorage.getItem(lastChannelKey(g.id)), "— Choisir un salon —");
+    channel.addEventListener("change", () => localStorage.setItem(lastChannelKey(g.id), channel.value));
+
+    const renderFields = () => {
+      inputs.clear();
+      fieldsBox.replaceChildren(...current.options.map((o) => optionField(g, o, inputs)));
+      if (!current.options.length) fieldsBox.append(h("p", { class: "help mb0" }, "Cette commande n'a pas d'option."));
+    };
+    const subSelect = subs.length
+      ? h(
+          "select",
+          {
+            onchange: (e) => {
+              current = subs[Number(e.target.value)];
+              subHelp.textContent = current.desc || "";
+              renderFields();
+            },
+          },
+          subs.map((s, i) => h("option", { value: i }, `${s.group ? s.group + " " : ""}${s.sub}`))
+        )
+      : null;
+    const subHelp = h("div", { class: "help mt8 mb0" }, current.desc || "");
+    renderFields();
+
+    const runBtn = h("button", { class: "btn primary block mt12", type: "submit" }, `▶ Exécuter /${name}`);
+    formBox.replaceChildren(
+      h(
+        "form",
+        {
+          onsubmit: async (e) => {
+            e.preventDefault();
+            const options = {};
+            for (const [n, get] of inputs) {
+              const v = get();
+              if (v !== null && v !== "" && v !== undefined) options[n] = v;
+            }
+            results.replaceChildren(h("div", { class: "skeleton" }));
+            try {
+              const r = await act(runBtn, () =>
+                api(`/api/guilds/${g.id}/commands/run`, { name, group: current.group, sub: current.sub, channelId: channel.value, options }), null);
+              results.replaceChildren(renderRun(g, r));
+            } catch (err) {
+              results.replaceChildren(h("div", { class: "card run-error" }, `❌ ${err.message}`));
+            }
+          },
+        },
+        h("div", { class: "card-head" }, h("h2", {}, `/${name}`), h("span", { class: "pill" }, def.description || "")),
+        h("div", { class: "executor" }, "Exécutée en tant que ", avatar(data.executor.avatar, "avatar tiny"), h("strong", {}, data.executor.name)),
+        subSelect ? field("Sous-commande", h("div", {}, subSelect, subHelp)) : null,
+        field("Salon où la commande est tapée", channel, "Les réponses publiques de la commande seront envoyées ici."),
+        fieldsBox,
+        runBtn
+      ),
+      results
+    );
+    if (window.innerWidth < 900) formBox.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  renderList();
+  return h(
+    "div",
+    {},
+    h(
+      "div",
+      { class: "card cmd-intro" },
+      h("div", { class: "with-ico" }, h("div", { class: "ico" }, "⌨️"), h("div", {},
+        h("div", { class: "title" }, "Exécute les commandes du bot comme si tu les tapais sur Discord"),
+        h("div", { class: "desc" }, `Exécutées en tant que ${data.executor.name}. Les réponses privées s'affichent ici, les réponses publiques sont postées dans le salon choisi.`)))
+    ),
+    h("div", { class: "cmd-layout mt14" }, h("div", { class: "card cmd-side" }, h("div", { class: "search" }, search), listBox), formBox)
+  );
+}
+
+/** Crée le champ adapté au type d'une option de commande. */
+function optionField(g, o, inputs) {
+  const label = `${o.name}${o.required ? " *" : ""}`;
+  const help = o.description;
+  if (o.choices?.length) {
+    const sel = h("select", {}, o.required ? null : h("option", { value: "" }, "— Aucun —"), o.choices.map((c) => h("option", { value: c.value }, c.name)));
+    inputs.set(o.name, () => (sel.value === "" ? null : o.type === OPT.STRING ? sel.value : Number(sel.value)));
+    return field(label, sel, help);
+  }
+  switch (o.type) {
+    case OPT.STRING: {
+      const long = (o.max_length || 0) > 200 || /message|texte|contenu|description|raison/i.test(o.name);
+      const input = long ? h("textarea", { maxlength: o.max_length || 6000 }) : h("input", { maxlength: o.max_length || 6000, placeholder: o.autocomplete ? "Tape la valeur (ID…)" : "" });
+      inputs.set(o.name, () => input.value);
+      return field(label, input, help);
+    }
+    case OPT.INTEGER:
+    case OPT.NUMBER: {
+      const input = h("input", { type: "number", step: o.type === OPT.INTEGER ? 1 : "any", min: o.min_value, max: o.max_value });
+      inputs.set(o.name, () => (input.value === "" ? null : Number(input.value)));
+      return field(label, input, help);
+    }
+    case OPT.BOOLEAN: {
+      const sel = h("select", {}, h("option", { value: "" }, "— Non précisé —"), h("option", { value: "true" }, "Oui"), h("option", { value: "false" }, "Non"));
+      inputs.set(o.name, () => (sel.value === "" ? null : sel.value === "true"));
+      return field(label, sel, help);
+    }
+    case OPT.USER:
+    case OPT.MENTIONABLE: {
+      const picker = memberPicker(g);
+      inputs.set(o.name, picker.get);
+      return field(label, picker.el, help);
+    }
+    case OPT.CHANNEL: {
+      const list = g.allChannels.filter((c) => !o.channel_types?.length || o.channel_types.includes(c.type));
+      const sel = h("select", {}, h("option", { value: "" }, "— Choisir —"), list.map((c) => h("option", { value: c.id }, `${CHANNEL_ICONS[c.type] || "#"} ${c.name}${c.category ? `  (${c.category})` : ""}`)));
+      inputs.set(o.name, () => sel.value || null);
+      return field(label, sel, help);
+    }
+    case OPT.ROLE: {
+      const sel = h("select", {}, h("option", { value: "" }, "— Choisir un rôle —"), g.roles.filter((r) => !r.managed).map((r) => h("option", { value: r.id }, `@${r.name}`)));
+      inputs.set(o.name, () => sel.value || null);
+      return field(label, sel, help);
+    }
+    case OPT.ATTACHMENT:
+      return field(label, h("div", { class: "help mb0" }, "📎 Les fichiers ne peuvent pas être envoyés depuis le site : utilise cette option sur Discord."));
+    default:
+      return null;
+  }
+}
+
+/** Champ de recherche de membre (par pseudo ou ID). */
+function memberPicker(g) {
+  let value = null;
+  const input = h("input", { placeholder: "Pseudo ou ID du membre…", autocomplete: "off" });
+  const menu = h("div", { class: "picker-menu hidden" });
+  const chosen = h("div", { class: "picker-chosen hidden" });
+  let timer;
+  const choose = (m) => {
+    value = m.id;
+    input.classList.add("hidden");
+    menu.classList.add("hidden");
+    chosen.classList.remove("hidden");
+    chosen.replaceChildren(
+      h("span", { class: "chip" }, avatar(m.avatar, "avatar tiny"), `${m.display || m.name} `, h("span", { class: "muted" }, m.name),
+        h("button", { type: "button", title: "Changer", onclick: () => { value = null; chosen.classList.add("hidden"); input.classList.remove("hidden"); input.value = ""; input.focus(); } }, "×"))
+    );
+  };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    value = /^\d{15,22}$/.test(q) ? q : null; // un ID tapé directement est accepté
+    if (q.length < 2) return menu.classList.add("hidden");
+    timer = setTimeout(async () => {
+      const list = await api(`/api/guilds/${g.id}/members?q=${encodeURIComponent(q)}`).catch(() => []);
+      menu.replaceChildren(
+        ...(list.length
+          ? list.map((m) => h("button", { type: "button", class: "picker-item", onclick: () => choose(m) }, avatar(m.avatar, "avatar sm"),
+              h("div", {}, h("div", { class: "bold" }, m.display || m.name, m.bot ? " 🤖" : ""), h("div", { class: "muted small" }, m.inGuild ? m.name : `${m.name} · pas sur le serveur`))))
+          : [h("div", { class: "picker-empty" }, "Aucun membre trouvé")])
+      );
+      menu.classList.remove("hidden");
+    }, 250);
+  });
+  input.addEventListener("blur", () => setTimeout(() => menu.classList.add("hidden"), 200));
+  return { el: h("div", { class: "picker" }, input, chosen, menu), get: () => value };
+}
+
+/** Affiche le résultat d'une commande, façon Discord. */
+function renderRun(g, r) {
+  const box = h("div", { class: "card run-box" });
+  box.append(h("div", { class: "card-head" }, h("h3", { class: "m0" }, `Résultat de ${r.command}`), r.error ? h("span", { class: "pill off" }, "Erreur") : h("span", { class: "pill ok" }, "Exécutée")));
+  if (r.error) box.append(h("div", { class: "run-error" }, `❌ ${r.error}`));
+  if (!r.outputs.length && !r.error) box.append(h("p", { class: "muted" }, r.pending ? "La commande est encore en cours…" : "La commande n'a rien répondu."));
+  for (const o of r.outputs) {
+    box.append(
+      h("div", { class: "preview-label mt12" },
+        o.kind === "private" ? "🔒 Réponse visible seulement par toi" : h("span", {}, `📢 Publié dans #${o.channel} · `, h("a", { href: o.url, target: "_blank", rel: "noopener" }, "voir sur Discord"))),
+      h("div", { class: "preview" }, discordMessage(g, o))
+    );
+  }
+  if (r.pending) box.append(h("p", { class: "help mt12 mb0" }, "⏳ La commande continue en arrière-plan (elle est longue). Regarde la console ou Discord pour la suite."));
+  return box;
+}
+
+function discordMessage(g, o) {
+  const s = lastStatus || {};
+  const body = h("div", {}, h("div", {}, h("span", { class: "author" }, (s.tag || "Bot").split("#")[0]), h("span", { class: "tag" }, "APP"), h("span", { class: "time" }, "à l'instant")));
+  if (o.content) body.append(h("div", { class: "text" }, md(g, o.content)));
+  for (const e of o.embeds) body.append(discordEmbed(g, e));
+  if (o.files) body.append(h("div", { class: "muted small mt8" }, `📎 ${o.files} fichier(s) / image(s) joint(s)`));
+  if (o.components) body.append(h("div", { class: "muted small mt8" }, "🔘 Boutons ou menus : utilisables sur Discord"));
+  return h("div", { class: "dmsg" }, avatar(s.avatar), body);
+}
+
+function discordEmbed(g, e) {
+  const el = h("div", { class: "dembed" });
+  if (e.color !== undefined && e.color !== null) el.style.borderLeftColor = `#${Number(e.color).toString(16).padStart(6, "0")}`;
+  const main = h("div", { class: "dembed-main" });
+  if (e.author?.name) main.append(h("div", { class: "eauthor" }, e.author.icon_url ? avatar(e.author.icon_url, "avatar tiny") : null, e.author.name));
+  if (e.title) main.append(h("div", { class: "etitle" }, md(g, e.title)));
+  if (e.description) main.append(h("div", { class: "text" }, md(g, e.description)));
+  if (e.fields?.length)
+    main.append(h("div", { class: "efields" }, e.fields.map((f) => h("div", { class: `efield ${f.inline ? "inline" : ""}` }, h("div", { class: "efname" }, md(g, f.name)), h("div", { class: "text" }, md(g, f.value))))));
+  if (e.image?.url) main.append(h("img", { class: "eimage", src: e.image.url, alt: "" }));
+  if (e.footer?.text || e.timestamp)
+    main.append(h("div", { class: "efooter" }, [e.footer?.text, e.timestamp ? new Date(e.timestamp).toLocaleString("fr-FR") : null].filter(Boolean).join(" • ")));
+  el.append(main);
+  if (e.thumbnail?.url) el.append(h("img", { class: "ethumb", src: e.thumbnail.url, alt: "" }));
+  return el;
+}
+
+/** Mini rendu du Markdown Discord (gras, code, mentions, dates, petites lignes). */
+function md(g, text) {
+  const frag = document.createDocumentFragment();
+  const parts = String(text).split(/```(?:\w*\n)?([\s\S]*?)```/);
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) return frag.append(h("pre", { class: "dcode" }, part));
+    part.split("\n").forEach((line, li, arr) => {
+      let small = false;
+      if (line.startsWith("-# ")) { small = true; line = line.slice(3); }
+      if (line.startsWith("> ")) line = "▎ " + line.slice(2);
+      const container = small ? h("span", { class: "dsub" }) : document.createDocumentFragment();
+      inline(g, line, container);
+      frag.append(container);
+      if (li < arr.length - 1) frag.append(document.createElement("br"));
+    });
+  });
+  return frag;
+}
+function inline(g, line, into) {
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|<@!?\d+>|<@&\d+>|<#\d+>|<t:\d+(?::[a-zA-Z])?>|<\/[\w ]+:\d+>|<a?:\w+:\d+>|\[[^\]]+\]\([^)]+\))/g;
+  let last = 0;
+  for (const m of line.matchAll(re)) {
+    if (m.index > last) into.append(line.slice(last, m.index));
+    const t = m[0];
+    let node;
+    if (t.startsWith("**")) node = h("strong", {}, t.slice(2, -2));
+    else if (t.startsWith("`")) node = h("code", { class: "dinline" }, t.slice(1, -1));
+    else if (t.startsWith("<@&")) node = h("span", { class: "dmention" }, `@${g.roles.find((r) => r.id === t.slice(3, -1))?.name || "rôle"}`);
+    else if (t.startsWith("<@")) node = h("span", { class: "dmention" }, `@${t.replace(/\D/g, "") === (lastStatus?.id || "") ? "bot" : "membre"}`);
+    else if (t.startsWith("<#")) node = h("span", { class: "dmention" }, `#${g.allChannels.find((c) => c.id === t.slice(2, -1))?.name || "salon"}`);
+    else if (t.startsWith("<t:")) {
+      const [, ts, style] = t.match(/<t:(\d+)(?::(\w))?>/);
+      const d = new Date(Number(ts) * 1000);
+      node = h("span", { class: "dtime" }, style === "R" ? relative(d) : d.toLocaleString("fr-FR"));
+    } else if (t.startsWith("</")) node = h("span", { class: "dmention" }, t.slice(1, t.lastIndexOf(":")));
+    else if (/^<a?:/.test(t)) node = `:${t.split(":")[1]}:`;
+    else {
+      const [, label, href] = t.match(/\[([^\]]+)\]\(([^)]+)\)/);
+      node = /^https?:\/\//.test(href) ? h("a", { href, target: "_blank", rel: "noopener" }, label) : label;
+    }
+    into.append(node);
+    last = m.index + t.length;
+  }
+  if (last < line.length) into.append(line.slice(last));
+}
+function relative(d) {
+  const diff = (d.getTime() - Date.now()) / 1000;
+  const abs = Math.abs(diff);
+  const [n, unit] = abs < 60 ? [abs, "seconde"] : abs < 3600 ? [abs / 60, "minute"] : abs < 86400 ? [abs / 3600, "heure"] : [abs / 86400, "jour"];
+  const v = Math.round(n);
+  const txt = `${v} ${unit}${v > 1 ? "s" : ""}`;
+  return diff >= 0 ? `dans ${txt}` : `il y a ${txt}`;
+}

@@ -15,6 +15,8 @@ if (!file) {
 }
 let code = fs.readFileSync(file, "utf8");
 const MARK = "// ==== Panneau web ====";
+const END_MARK = "// =======================";
+const VERSION = "// panneau v2";
 
 function replaceOnce(search, replacement, label) {
   const count = code.split(search).length - 1;
@@ -30,6 +32,15 @@ if (process.argv.includes("--sans-token")) {
   console.log("🔒 Token retiré du fichier.");
 }
 
+// Ancienne version du branchement : on la retire pour mettre la nouvelle
+if (code.includes(MARK) && !code.includes(VERSION)) {
+  const start = code.indexOf(MARK);
+  const end = code.indexOf(END_MARK, start) + END_MARK.length;
+  code = code.slice(0, start - 1) + code.slice(end);
+  code = code.replace("    const forced = panel?.presence?.();\n    if (forced) return c.user.setPresence(forced);\n", "");
+  console.log("🔁 Ancien branchement du panneau remplacé.");
+}
+
 if (code.includes(MARK)) {
   console.log("ℹ️  Le panneau est déjà branché sur ce fichier.");
 } else {
@@ -37,7 +48,7 @@ if (code.includes(MARK)) {
   replaceOnce(
     "\nasync function registerCommands(guild) {",
     `
-${MARK}
+${MARK} ${VERSION}
 var panel = null;
 (() => {
   const panelFile = require("path").join(require_paths().ROOT, "panel", "server.js");
@@ -49,13 +60,15 @@ var panel = null;
       store: require_store(),
       logger: require_logger(),
       registerCommands: (g) => registerCommands(g),
+      commands,
+      ui,
       dataDir: require_paths().DATA_DIR
     });
   } catch (err) {
     console.error("❌ Le panneau web n'a pas pu démarrer :", err);
   }
 })();
-// =======================
+${END_MARK}
 async function registerCommands(guild) {`,
     "async function registerCommands"
   );

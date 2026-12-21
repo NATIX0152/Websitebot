@@ -13,6 +13,8 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
+const { createRunner, CommandError } = require("./commands-runner.js");
+
 const PUBLIC_DIR = path.join(__dirname, "public");
 const SESSION_TTL = 7 * 24 * 3600 * 1000;
 const MAX_BODY = 100 * 1024;
@@ -139,7 +141,7 @@ const STATIC = {
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
 };
-const CSP = "default-src 'self'; img-src 'self' https://cdn.discordapp.com data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const CSP = "default-src 'self'; img-src 'self' https://cdn.discordapp.com https://media.discordapp.net data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /* ---------- Vérifications ---------- */
 const str = (v, max, name) => {
@@ -160,7 +162,7 @@ const snowflake = (v, name = "ID") => {
   return v;
 };
 
-module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir }) {
+module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir, commands, ui }) {
   const { ChannelType, ActivityType, EmbedBuilder, PermissionFlagsBits } = discord;
   const ACTIVITY_TYPES = {
     joue: ActivityType.Playing,
@@ -174,6 +176,11 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
   const passwordHash = sha(password);
   let forcedPresence = null;
   const startedAt = Date.now();
+  const runner = commands ? createRunner({ client, commands, ui, PermissionFlagsBits }) : null;
+  const needRunner = () => {
+    if (!runner) throw new HttpError(501, "Commandes indisponibles : relance outils/ajouter-panel.js sur index.js");
+    return runner;
+  };
 
   function getGuild(id) {
     const g = client.guilds.cache.get(id);
@@ -210,6 +217,14 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
       rolesCount: g.roles.cache.size,
       boosts: g.premiumSubscriptionCount ?? 0,
       channels,
+      allChannels: [...g.channels.cache.values()]
+        .filter((c) => !c.isThread())
+        .sort((a, b) => (a.parent?.rawPosition ?? -1) - (b.parent?.rawPosition ?? -1) || a.rawPosition - b.rawPosition)
+        .map((c) => ({ id: c.id, name: c.name, type: c.type, category: c.parent?.name ?? null })),
+      roles: [...g.roles.cache.values()]
+        .filter((r) => r.id !== g.id)
+        .sort((a, b) => b.position - a.position)
+        .map((r) => ({ id: r.id, name: r.name, color: r.hexColor, managed: r.managed })),
       protections: Object.fromEntries(PROTECTIONS.map((k) => [k, !!cfg[k]])),
       logTypes: Object.entries(logger.TYPES).map(([id, t]) => ({ id, label: t.label, emoji: t.emoji, desc: t.desc })),
       logChannels: logger.channelsOf(g.id),
@@ -407,6 +422,50 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     // Utilise l'arrêt propre du bot (sauvegarde des données puis déconnexion)
     setTimeout(() => process.emit("SIGTERM", "SIGTERM"), 300);
     return { ok: true };
+  });
+
+  route("GET", "/api/guilds/:id/commands", async ({ params }) => {
+    const g = getGuild(params.id);
+    const r = needRunner();
+    const preferred = process.env.PANEL_DISCORD_ID?.trim();
+    const executorId = preferred && (await g.members.fetch(preferred).catch(() => null)) ? preferred : g.ownerId;
+    return { ...r.list(), executor: await userInfo(executorId) };
+  });
+
+  route("GET", "/api/guilds/:id/members", async ({ params, query }) => {
+    const g = getGuild(params.id);
+    const q = String(query.get("q") || "").trim().slice(0, 100);
+    if (!q) return [];
+    let found = [];
+    if (/^\d{15,22}$/.test(q)) {
+      const m = await g.members.fetch(q).catch(() => null);
+      if (m) found = [m];
+      else {
+        // Utilisateur qui n'est pas (ou plus) sur le serveur, ex. pour /unban
+        const u = await client.users.fetch(q).catch(() => null);
+        return u ? [{ id: u.id, name: u.tag || u.username, display: u.globalName || u.username, avatar: u.displayAvatarURL({ size: 64 }), inGuild: false }] : [];
+      }
+    } else {
+      found = [...(await g.members.search({ query: q, limit: 10 }).catch(() => new Map())).values()];
+    }
+    return found.map((m) => ({ id: m.id, name: m.user.tag || m.user.username, display: m.displayName, avatar: m.displayAvatarURL({ size: 64 }), inGuild: true, bot: m.user.bot }));
+  });
+
+  route("POST", "/api/guilds/:id/commands/run", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const r = needRunner();
+    const channel = textChannel(g, body.channelId);
+    if (!channel) throw bad("Choisis le salon où la commande est tapée");
+    const name = str(body.name, 32, "Commande");
+    const group = body.group ? str(body.group, 32, "Groupe") : null;
+    const sub = body.sub ? str(body.sub, 32, "Sous-commande") : null;
+    if (body.options !== undefined && (typeof body.options !== "object" || Array.isArray(body.options))) throw bad("Options invalides");
+    try {
+      return await r.run({ guild: g, channel, name, group, sub, options: body.options || {} });
+    } catch (err) {
+      if (err instanceof CommandError) throw bad(err.message);
+      throw err;
+    }
   });
 
   route("GET", "/api/logs", ({ query }) => {
