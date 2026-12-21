@@ -102,8 +102,22 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
         mine.deny &= ~(PermissionFlagsBits.SendMessages | PermissionFlagsBits.ManageMessages);
       } else list.push({ id: me.id, type: OverwriteType.Member, allow: PermissionFlagsBits.SendMessages | PermissionFlagsBits.ManageMessages, deny: 0n });
     }
-    await channel.permissionOverwrites.set(list, reason);
+    try {
+      await channel.permissionOverwrites.set(list, reason);
+      return "complet";
+    } catch (err) {
+      console.warn(`[${guild.name}] /lockauto : verrouillage complet refusé (${err.rawError?.message || err.message}), je fais comme /lock.`);
+    }
+    // Plan B, exactement comme /lock : modification par modification
+    if (!me.permissions.has(PermissionFlagsBits.Administrator)) await channel.permissionOverwrites.edit(me, { SendMessages: true }, { reason }).catch(() => {});
+    await channel.permissionOverwrites.edit(guild.roles.everyone, { SendMessages: false, SendMessagesInThreads: false, CreatePublicThreads: false, AddReactions: false }, { reason });
+    for (const o of before) {
+      if (o.id === me.id || o.id === guild.id || !(BigInt(o.allow) & SEND_BITS)) continue;
+      await channel.permissionOverwrites.edit(o.id, { SendMessages: false, SendMessagesInThreads: false }, { reason, type: o.type }).catch(() => {});
+    }
+    return "comme /lock";
   }
+  const everyoneCanWrite = (channel) => !!channel.permissionsFor(channel.guild.roles.everyone)?.has(PermissionFlagsBits.SendMessages);
 
   /** /unlock sur un salon verrouillé par /lockauto : on remet exactement les permissions d'avant. */
   async function guard(interaction) {
@@ -165,6 +179,11 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     } catch (err) {
       locked = false;
       lockError = err.rawError?.message || err.message;
+      console.error(`[${message.guild.name}] /lockauto : impossible de verrouiller #${channel.name} :`, lockError);
+    }
+    // Comme /lock : le bot annonce le verrouillage dans le salon (option message:non pour ne rien écrire)
+    if (locked && trap.message !== false) {
+      channel.send({ content: `🔒 ${channel} est verrouillé.`, allowedMentions: { parse: [] } }).catch(() => {});
     }
     const [afterCount, beforeCount] = await Promise.all([removeAfter(channel, s), removeBefore(channel, s, message).catch(() => 0)]);
     s.deleted += afterCount;
@@ -172,6 +191,15 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     setTimeout(async () => {
       s.deleted += await removeAfter(channel, s).catch(() => 0);
       cleaning.delete(channelId);
+      // Vérification : @everyone peut-il encore écrire ? Si oui, on refait comme /lock
+      if (locked && everyoneCanWrite(channel)) {
+        await channel.permissionOverwrites
+          .edit(message.guild.roles.everyone, { SendMessages: false, SendMessagesInThreads: false, CreatePublicThreads: false, AddReactions: false }, { reason })
+          .catch((err) => {
+            locked = false;
+            lockError = err.rawError?.message || err.message;
+          });
+      }
       logger.log(message.guild, {
         level: locked ? "warn" : "danger",
         title: locked ? "Salon verrouillé automatiquement (/lockauto)" : "/lockauto : verrouillage impossible",
@@ -204,6 +232,7 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
         .addUserOption((o) => o.setName("membre").setDescription("Membre qui déclenche le verrouillage"))
         .addRoleOption((o) => o.setName("role").setDescription("Rôle qui déclenche le verrouillage"))
         .addChannelOption((o) => o.setName("salon").setDescription("Salon (par défaut : celui-ci)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildVoice))
+        .addBooleanOption((o) => o.setName("message").setDescription("Écrire « 🔒 salon verrouillé » dans le salon comme /lock (défaut : oui)"))
         .addIntegerOption((o) => o.setName("avant").setDescription(`Supprimer les messages des autres envoyés dans les X secondes avant le sien (défaut ${DEFAULT_BEFORE_S}, 0 = aucun)`).setMinValue(0).setMaxValue(600))
     )
     .addSubcommand((s) =>
@@ -233,12 +262,13 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
         ? "\n-# ⚠️ Ce membre est propriétaire ou administrateur : Discord le laisse toujours écrire, même dans un salon verrouillé. Les autres, eux, seront bloqués."
         : "";
       const before = interaction.options.getInteger("avant") ?? DEFAULT_BEFORE_S;
-      traps[channel.id] = { guildId: guild.id, userId: user?.id ?? null, roleId: role?.id ?? null, before, by: interaction.user.id, at: Date.now() };
+      const announce = interaction.options.getBoolean("message") ?? true;
+      traps[channel.id] = { guildId: guild.id, userId: user?.id ?? null, roleId: role?.id ?? null, before, message: announce, by: interaction.user.id, at: Date.now() };
       save();
       logger.log(guild, { title: "Verrouillage automatique préparé", description: `${channel} se verrouillera dès que ${who(traps[channel.id])} y écrira (par ${interaction.user}).` });
       // Réponse visible seulement par toi : rien n'apparaît dans le salon
       return interaction.reply({
-        content: `🎯 Prêt : ${channel} se verrouillera **dès que** ${who(traps[channel.id])} y écrira. Les messages des autres envoyés ${before ? `dans les **${before} s avant** son message et ` : ""}juste après seront supprimés, pour que son message soit le dernier.\n-# \`/lockauto annuler\` pour annuler · \`/unlock\` pour déverrouiller ensuite.${adminNote}`,
+        content: `🎯 Prêt : ${channel} se verrouillera **dès que** ${who(traps[channel.id])} y écrira. Les messages des autres envoyés ${before ? `dans les **${before} s avant** son message et ` : ""}juste après seront supprimés : son message sera le dernier${announce ? ", suivi de « 🔒 salon verrouillé » comme avec /lock" : ""}.\n-# \`/lockauto annuler\` pour annuler · \`/unlock\` pour déverrouiller ensuite.${adminNote}`,
         ephemeral: true,
         allowedMentions: { parse: [] },
       });
