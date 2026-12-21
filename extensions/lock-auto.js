@@ -20,7 +20,7 @@ const DEFAULT_BEFORE_S = 10; // messages des autres supprimés s'ils sont arriv�
 const CLEANUP_MS = 8000; // pendant ce temps après le déclenchement, les messages des autres sont supprimés
 
 module.exports = function lockAuto({ client, discord, dataDir, logger }) {
-  const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, Events } = discord;
+  const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, Events, OverwriteType } = discord;
   const FILE = path.join(dataDir, "lock-auto.json");
   let traps = {};
   try {
@@ -31,6 +31,19 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
   const save = () => {
     fs.mkdirSync(path.dirname(FILE), { recursive: true });
     fs.writeFileSync(FILE, JSON.stringify(traps, null, 2));
+  };
+
+  // Permissions d'avant le verrouillage, pour /unlock : { channelId: { guildId, overwrites, at } }
+  const LOCKS_FILE = path.join(dataDir, "lock-auto-saved.json");
+  let locks = {};
+  try {
+    locks = JSON.parse(fs.readFileSync(LOCKS_FILE, "utf8"));
+  } catch {
+    locks = {};
+  }
+  const saveLocks = () => {
+    fs.mkdirSync(path.dirname(LOCKS_FILE), { recursive: true });
+    fs.writeFileSync(LOCKS_FILE, JSON.stringify(locks));
   };
 
   // Salons qui viennent d'être verrouillés : { channelId: { trap, triggerId, until } }
@@ -48,6 +61,66 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     if (fresh.length >= 2) await channel.bulkDelete(fresh, true).catch(() => Promise.all(fresh.map((m) => m.delete().catch(() => {}))));
     else await Promise.all(fresh.map((m) => m.delete().catch(() => {})));
     return bad.length;
+  }
+
+  /*
+   * Verrouillage complet, en une seule modification :
+   *  - @everyone ne peut plus écrire (comme /lock),
+   *  - les rôles et membres qui avaient « Envoyer des messages » autorisé sur ce salon non plus
+   *    (sinon ils pourraient continuer d'écrire malgré le /lock).
+   * Les permissions d'avant sont gardées : /unlock les remet exactement.
+   * Le propriétaire et les administrateurs peuvent toujours écrire (règle de Discord).
+   */
+  const LOCK_BITS = PermissionFlagsBits.SendMessages | PermissionFlagsBits.SendMessagesInThreads | PermissionFlagsBits.CreatePublicThreads | PermissionFlagsBits.AddReactions;
+  const SEND_BITS = PermissionFlagsBits.SendMessages | PermissionFlagsBits.SendMessagesInThreads;
+  const snapshot = (channel) => channel.permissionOverwrites.cache.map((o) => ({ id: o.id, type: o.type, allow: o.allow.bitfield.toString(), deny: o.deny.bitfield.toString() }));
+
+  async function lockChannel(channel, reason) {
+    const guild = channel.guild;
+    const me = guild.members.me;
+    const before = snapshot(channel);
+    if (!locks[channel.id]) {
+      locks[channel.id] = { guildId: guild.id, overwrites: before, at: Date.now() };
+      saveLocks();
+    }
+    const list = before.map((o) => ({ ...o, allow: BigInt(o.allow), deny: BigInt(o.deny) }));
+    for (const o of list) {
+      if (o.id === me.id) continue;
+      if (o.id === guild.id) {
+        o.allow &= ~LOCK_BITS;
+        o.deny |= LOCK_BITS;
+      } else if (o.allow & SEND_BITS) {
+        o.allow &= ~SEND_BITS;
+        o.deny |= SEND_BITS;
+      }
+    }
+    if (!list.some((o) => o.id === guild.id)) list.push({ id: guild.id, type: OverwriteType.Role, allow: 0n, deny: LOCK_BITS });
+    if (!me.permissions.has(PermissionFlagsBits.Administrator)) {
+      const mine = list.find((o) => o.id === me.id);
+      if (mine) {
+        mine.allow |= PermissionFlagsBits.SendMessages | PermissionFlagsBits.ManageMessages;
+        mine.deny &= ~(PermissionFlagsBits.SendMessages | PermissionFlagsBits.ManageMessages);
+      } else list.push({ id: me.id, type: OverwriteType.Member, allow: PermissionFlagsBits.SendMessages | PermissionFlagsBits.ManageMessages, deny: 0n });
+    }
+    await channel.permissionOverwrites.set(list, reason);
+  }
+
+  /** /unlock sur un salon verrouillé par /lockauto : on remet exactement les permissions d'avant. */
+  async function guard(interaction) {
+    if (interaction.commandName !== "unlock" || !interaction.guild) return true;
+    const channel = interaction.options?.getChannel?.("salon") ?? interaction.channel;
+    const saved = channel && locks[channel.id];
+    if (!saved) return true;
+    try {
+      await channel.permissionOverwrites.set(saved.overwrites, `/unlock par ${interaction.user.tag} (après /lockauto)`);
+    } catch {
+      return true; // on laisse le /unlock normal essayer
+    }
+    delete locks[channel.id];
+    saveLocks();
+    logger.log(interaction.guild, { title: "Salon déverrouillé", description: `${channel} par ${interaction.user} (permissions d'avant le /lockauto remises)` });
+    await interaction.reply(`🔓 ${channel} est déverrouillé.`).catch(() => {});
+    return false;
   }
 
   async function removeBefore(channel, state, trigger) {
@@ -86,11 +159,12 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     const channel = message.channel;
     const reason = `/lockauto : message de ${message.author.tag}`;
     let locked = true;
+    let lockError = null;
     try {
-      await channel.permissionOverwrites.edit(message.guild.roles.everyone, { SendMessages: false, SendMessagesInThreads: false, CreatePublicThreads: false, AddReactions: false }, { reason });
-      await channel.permissionOverwrites.edit(message.guild.members.me, { SendMessages: true }, { reason }).catch(() => {});
-    } catch {
+      await lockChannel(channel, reason);
+    } catch (err) {
       locked = false;
+      lockError = err.rawError?.message || err.message;
     }
     const [afterCount, beforeCount] = await Promise.all([removeAfter(channel, s), removeBefore(channel, s, message).catch(() => 0)]);
     s.deleted += afterCount;
@@ -101,7 +175,7 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
       logger.log(message.guild, {
         level: locked ? "warn" : "danger",
         title: locked ? "Salon verrouillé automatiquement (/lockauto)" : "/lockauto : verrouillage impossible",
-        description: `${channel} : ${message.author} a écrit → ${locked ? "salon verrouillé" : "je n'ai pas la permission de verrouiller le salon"}.\n${s.deletedBefore || 0} message(s) des autres supprimé(s) juste avant le sien, ${s.deleted} après.\n[Voir le message](${message.url}) · \`/unlock\` pour déverrouiller.`,
+        description: `${channel} : ${message.author} a écrit → ${locked ? "salon verrouillé" : `verrouillage impossible (${lockError}). Il me faut « Gérer les salons » et « Gérer les rôles » (ou Administrateur).`}.\n${s.deletedBefore || 0} message(s) des autres supprimé(s) juste avant le sien, ${s.deleted} après.\n[Voir le message](${message.url}) · \`/unlock\` pour déverrouiller.`,
       });
     }, CLEANUP_MS).unref?.();
   });
@@ -111,6 +185,10 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     if (traps[channel.id]) {
       delete traps[channel.id];
       save();
+    }
+    if (locks[channel.id]) {
+      delete locks[channel.id];
+      saveLocks();
     }
   });
 
@@ -147,16 +225,20 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
       if (user?.bot) return interaction.reply({ content: "❌ Choisis un membre, pas un bot.", ephemeral: true });
       if (role?.id === guild.id) return interaction.reply({ content: "❌ @everyone n'est pas possible : choisis un rôle précis.", ephemeral: true });
       const me = guild.members.me;
-      if (!channel.permissionsFor(me)?.has([PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages])) {
-        return interaction.reply({ content: `❌ Il me faut les permissions « Gérer les salons » et « Gérer les messages » dans ${channel}.`, ephemeral: true });
+      if (!channel.permissionsFor(me)?.has([PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageRoles, PermissionFlagsBits.ManageMessages])) {
+        return interaction.reply({ content: `❌ Il me faut les permissions « Gérer les salons », « Gérer les rôles » et « Gérer les messages » dans ${channel} (ou Administrateur).`, ephemeral: true });
       }
+      const watched = [user ? await guild.members.fetch(user.id).catch(() => null) : null].filter(Boolean);
+      const adminNote = watched.some((m) => m.id === guild.ownerId || m.permissions.has(PermissionFlagsBits.Administrator))
+        ? "\n-# ⚠️ Ce membre est propriétaire ou administrateur : Discord le laisse toujours écrire, même dans un salon verrouillé. Les autres, eux, seront bloqués."
+        : "";
       const before = interaction.options.getInteger("avant") ?? DEFAULT_BEFORE_S;
       traps[channel.id] = { guildId: guild.id, userId: user?.id ?? null, roleId: role?.id ?? null, before, by: interaction.user.id, at: Date.now() };
       save();
       logger.log(guild, { title: "Verrouillage automatique préparé", description: `${channel} se verrouillera dès que ${who(traps[channel.id])} y écrira (par ${interaction.user}).` });
       // Réponse visible seulement par toi : rien n'apparaît dans le salon
       return interaction.reply({
-        content: `🎯 Prêt : ${channel} se verrouillera **dès que** ${who(traps[channel.id])} y écrira. Les messages des autres envoyés ${before ? `dans les **${before} s avant** son message et ` : ""}juste après seront supprimés, pour que son message soit le dernier.\n-# \`/lockauto annuler\` pour annuler · \`/unlock\` pour déverrouiller ensuite.`,
+        content: `🎯 Prêt : ${channel} se verrouillera **dès que** ${who(traps[channel.id])} y écrira. Les messages des autres envoyés ${before ? `dans les **${before} s avant** son message et ` : ""}juste après seront supprimés, pour que son message soit le dernier.\n-# \`/lockauto annuler\` pour annuler · \`/unlock\` pour déverrouiller ensuite.${adminNote}`,
         ephemeral: true,
         allowedMentions: { parse: [] },
       });
@@ -183,6 +265,10 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     handle,
     helpCategory: "moderation",
     helpAfter: "lock",
-    flush: save,
+    guard,
+    flush: () => {
+      save();
+      saveLocks();
+    },
   };
 };
