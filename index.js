@@ -82219,6 +82219,19 @@ ${shown.join("\n") || "-# Contenu inconnu."}`
 (() => {
   const backupFile = require("path").join(require_paths().ROOT, "panel", "backup.js");
   if (!require("fs").existsSync(backupFile)) return;
+  // Sauvegarde dans un salon Discord privé : récupérée ici si le disque a été effacé (Render)
+  const fromDiscord = require("path").join(require_paths().ROOT, "panel", "restaurer-depuis-discord.js");
+  if (process.env.SAUVEGARDE_DISCORD !== "0" && require("fs").existsSync(fromDiscord)) {
+    try {
+      require("child_process").execFileSync(process.execPath, [fromDiscord, require_paths().DATA_DIR], {
+        stdio: "inherit",
+        timeout: 9e4,
+        env: { ...process.env, SAUVEGARDE_TOKEN: typeof BOT_TOKEN !== "undefined" ? BOT_TOKEN : "" }
+      });
+    } catch (err) {
+      console.error("⚠️  Sauvegarde Discord : vérification impossible au démarrage :", err.message);
+    }
+  }
   try {
     require(backupFile).applyPendingRestore(require_paths().DATA_DIR);
   } catch (err) {
@@ -82543,6 +82556,10 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     levels.flush();
     invites._flush();
     weeklyboard.flush();
+    try {
+      await globalThis.__avantArretBot?.();
+    } catch {
+    }
     if (client.isReady()) {
       console.log("🔴 Arrêt du bot…");
       await Promise.race([statusvoice.shutdown(client), new Promise((r) => setTimeout(r, 5e3))]);

@@ -21,7 +21,7 @@ function levelFromXp(xp) {
 const DEFAULT_SANCTIONS = { 3: { action: "mute", duration: 36e5 }, 5: { action: "kick" }, 7: { action: "ban" } };
 
 module.exports = function registerFeatures(ctx) {
-  const { route, client, store, storage, getGuild, userInfo, bad, HttpError, dataDir, flushBot, snowflake } = ctx;
+  const { route, client, store, storage, getGuild, userInfo, bad, HttpError, dataDir, flushBot, snowflake, pushRestore } = ctx;
   const read = (name) => storage.readJson(name, {});
 
   // Résout plusieurs IDs d'utilisateurs en une fois (avec un plafond pour rester rapide)
@@ -204,9 +204,11 @@ module.exports = function registerFeatures(ctx) {
         throw bad(err.message);
       }
       console.log(`[Panneau] Restauration demandée (${result.count} fichier(s)) : le bot redémarre…`);
+      // Copie dans le salon de sauvegarde Discord : elle survit même si Render efface le disque
+      const pushed = Promise.race([Promise.resolve(pushRestore?.(body)).catch((err) => console.error("⚠️  Copie de la restauration dans Discord impossible :", err.message)), new Promise((r) => setTimeout(r, 20000))]);
       // On quitte sans la sauvegarde automatique du bot (elle écraserait la restauration).
       // L'hébergeur relance le bot, qui applique la sauvegarde au démarrage.
-      setTimeout(() => process.exit(1), 1500);
+      pushed.then(() => setTimeout(() => process.exit(1), 1500));
       return { ok: true, ...result };
     },
     { maxBody: 60 * 1024 * 1024, describe: ({ result }) => `Restauration d'une sauvegarde (${result.count} fichiers)` }

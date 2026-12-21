@@ -1554,7 +1554,7 @@ function tabModeration(g) {
               h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "unban", preset: { utilisateur: b.id }, title: `Débannir ${b.name}`, onDone: reload }) }, "Débannir"))))
           : h("p", { class: "muted m0" }, "Personne n'est banni."));
 
-    root.replaceChildren(tools, h("div", { class: "grid two mt14" }, sanctions, warned), h("div", { class: "mt14" }, hiddenCard), h("div", { class: "mt14" }, bans));
+    root.replaceChildren(tools, h("div", { class: "mt14" }, tempmuteCard(g)), h("div", { class: "grid two mt14" }, sanctions, warned), h("div", { class: "mt14" }, hiddenCard), h("div", { class: "mt14" }, bans));
   };
   load();
   return root;
@@ -1892,6 +1892,119 @@ async function pageHistory() {
 /* ======================================================================
  * Page « Sauvegarde »
  * ====================================================================== */
+// Mutes temporaires (/tempmute) : liste des mutes en cours + formulaire
+function tempmuteCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  let picker = memberPicker(g);
+  const pickerBox = h("div", {}, picker.el);
+  const dur = h("input", { placeholder: "30m, 2h, 1h30, 3j, 2sem, 1mois…", maxlength: 30 });
+  const reason = h("input", { placeholder: "Raison (facultatif)", maxlength: 400 });
+  const go = h("button", { class: "btn primary" }, "🔇 Rendre muet");
+  go.addEventListener("click", async () => {
+    if (!picker.get()) return toast("Choisis un membre", false);
+    if (!dur.value.trim()) return toast("Indique une durée", false);
+    const r = await act(go, () => api(`/api/guilds/${g.id}/tempmutes`, { add: picker.get(), duree: dur.value.trim(), raison: reason.value.trim() || null }), "Membre rendu muet 🔇").catch(() => null);
+    if (r) {
+      picker = memberPicker(g);
+      pickerBox.replaceChildren(picker.el);
+      dur.value = "";
+      reason.value = "";
+      render(r);
+    }
+  });
+  const form = h("div", { class: "grid three mt12" }, field("Membre", pickerBox), field("Durée", dur), field("Raison", reason));
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    card.replaceChildren(
+      h("div", { class: "card-head" }, h("h2", {}, `⏳ Mutes temporaires (${d.list.length})`)),
+      h("p", { class: "muted" }, "Le membre ne peut plus écrire, parler ni réagir jusqu'à la fin. Jusqu'à 1 an : au-delà de 28 jours, le bot renouvelle l'exclusion Discord tout seul. Il est remis si le membre quitte et revient. Sur Discord : /tempmute et /tempmutes."),
+      d.list.length
+        ? h("div", { class: "rows" }, d.list.map((m) => h("div", { class: "row-item" },
+            avatar(m.user?.avatar, "avatar sm"),
+            h("div", { class: "grow" },
+              h("a", { class: "bold", href: `#/serveurs/${g.id}/membres/${m.userId}` }, m.user?.display || m.user?.name || m.tag),
+              h("div", { class: "muted small" }, `Fin : ${fmtDate(m.until, true)} (dans ${duration(m.until - Date.now())})${m.reason ? ` · ${m.reason}` : ""}`)),
+            h("button", { class: "btn small", onclick: async (e) => {
+              const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/tempmutes`, { remove: m.userId }), "🔊 Mute levé").catch(() => null);
+              if (r) render(r);
+            } }, "🔊 Lever"))))
+        : h("p", { class: "muted m0" }, "Personne n'est muet en ce moment."),
+      form,
+      h("div", { class: "mt12" }, go));
+  };
+  api(`/api/guilds/${g.id}/tempmutes`).then(render).catch(() => card.remove());
+  return card;
+}
+
+// Sauvegarde automatique dans un salon Discord privé (extensions/sauvegarde-discord.js)
+function discordBackupCard() {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const every = (n) => (n < 60 ? `toutes les ${n} min` : n === 60 ? "toutes les heures" : n < 1440 ? `toutes les ${n / 60} h` : "une fois par jour");
+  const REASONS = { auto: "automatique", arret: "avant un arrêt", manuel: "manuelle" };
+  const load = () => api("/api/sauvegarde-discord").then(render).catch((e) => card.replaceChildren(h("h2", {}, "☁️ Sauvegarde dans Discord"), h("p", { class: "muted m0" }, `😕 ${e.message}`)));
+  const send = async (body, okMsg, btn) => {
+    const r = await act(btn, () => api("/api/sauvegarde-discord", body), okMsg).catch(() => null);
+    if (r) load();
+  };
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    if (d.disabledByEnv) {
+      return card.replaceChildren(h("h2", {}, "☁️ Sauvegarde dans Discord"),
+        h("p", { class: "muted m0" }, "🔴 Désactivée par la variable d'environnement SAUVEGARDE_DISCORD=0. Retire-la sur Render pour la réactiver."));
+    }
+    const interval = h("select", {}, d.intervals.map((n) => h("option", { value: String(n) }, every(n))));
+    interval.value = String(d.intervalMin);
+    interval.addEventListener("change", () => send({ intervalMin: Number(interval.value) }, "Fréquence enregistrée ✅", null));
+    const keep = h("select", {}, [3, 5, 10, 15, 25].map((n) => h("option", { value: String(n) }, `${n} dernières`)));
+    keep.value = String([3, 5, 10, 15, 25].includes(d.keep) ? d.keep : 10);
+    keep.addEventListener("change", () => send({ keep: Number(keep.value) }, "Enregistré ✅", null));
+    const now = h("button", { class: "btn primary" }, "☁️ Sauvegarder maintenant");
+    now.addEventListener("click", async () => {
+      const r = await act(now, () => api("/api/sauvegarde-discord/maintenant", {}), null).catch(() => null);
+      if (r) {
+        toast(`Sauvegarde envoyée ✅ (${r.files} fichiers)`);
+        load();
+      }
+    });
+    const restoreBtn = (b) => h("button", { class: "btn small danger", onclick: async (e) => {
+      if (!confirm(`Remplacer TOUTES les données actuelles du bot par la sauvegarde du ${fmtDate(b.createdAt, true)} ? Le bot va redémarrer.`)) return;
+      const r = await act(e.currentTarget, () => api("/api/sauvegarde-discord/restaurer", { messageId: b.messageId }), null).catch(() => null);
+      if (!r) return;
+      show(h("div", { class: "card" }, empty("♻️", "Sauvegarde remise. Le bot redémarre pour l'appliquer…"), h("p", { class: "help center" }, "Sur Render, il est relancé tout seul (environ 1 minute). Sur ton PC, relance-le à la main.")));
+      waitForRestart();
+    } }, "♻️ Restaurer");
+    const statusText = d.lastError
+      ? h("p", { class: "small warn-text" }, `⚠️ ${d.lastError}`)
+      : d.lastUploadAt
+        ? h("p", { class: "small muted" }, `✅ Dernière sauvegarde : ${fmtDate(d.lastUploadAt, true)} · ${plural(d.lastFiles, "fichier")} · ${(d.lastSize / 1024).toFixed(1)} Ko`)
+        : h("p", { class: "small muted" }, d.ready ? "La première sauvegarde part dans moins d'une minute." : "En attente de la connexion du bot à Discord…");
+    card.replaceChildren(
+      h("div", { class: "card-head" }, h("h2", {}, "☁️ Sauvegarde automatique dans Discord"),
+        h("label", { class: "inline-toggle" }, h("span", { class: "muted small" }, "Activée"),
+          toggle(d.enabled, (e) => send({ enabled: e.target.checked }, e.target.checked ? "Sauvegarde automatique activée ✅" : "Sauvegarde automatique coupée", null)))),
+      h("p", { class: "muted" }, "Render efface le disque à chaque redémarrage ou mise à jour. Le bot envoie donc ses données dans un salon privé ",
+        h("strong", {}, d.channelName ? `#${d.channelName}` : "#sauvegarde-bot"),
+        " (seuls le bot et les administrateurs le voient), et les récupère tout seul au démarrage. Une sauvegarde part aussi juste avant chaque arrêt."),
+      d.restoredAt ? h("p", { class: "small ok-text" }, `♻️ Données récupérées depuis Discord le ${fmtDate(d.restoredAt, true)}.`) : null,
+      statusText,
+      h("div", { class: "grid two mt12" }, field("Fréquence (si quelque chose a changé)", interval), field("Sauvegardes gardées dans le salon", keep)),
+      h("div", { class: "mt12" }, now),
+      h("h3", { class: "mt14" }, `Sauvegardes dans le salon (${d.backups.length})`),
+      d.listError
+        ? h("p", { class: "small warn-text" }, `⚠️ ${d.listError}`)
+        : d.backups.length
+          ? h("div", { class: "rows" }, d.backups.map((b, i) => h("div", { class: "row-item" },
+              h("div", { class: "num" }, "💾"),
+              h("div", { class: "grow" },
+                h("div", { class: "bold" }, fmtDate(b.createdAt, true), i === 0 ? h("span", { class: "pill ml8" }, "La plus récente") : null),
+                h("div", { class: "muted small" }, [b.files != null ? plural(b.files, "fichier") : null, `${(b.size / 1024).toFixed(1)} Ko`, REASONS[b.reason] || null].filter(Boolean).join(" · "))),
+              restoreBtn(b))))
+          : h("p", { class: "muted m0" }, "Aucune sauvegarde dans le salon pour l'instant."));
+  };
+  load();
+  return card;
+}
+
 async function pageBackup() {
   const dl = h("button", { class: "btn primary" }, "⬇️ Télécharger une sauvegarde");
   dl.addEventListener("click", () => act(dl, async () => {
@@ -1936,10 +2049,11 @@ async function pageBackup() {
 
   show(
     pageHead("Sauvegarde", "Garde une copie de toutes les données du bot : configuration des serveurs, niveaux, économie, avertissements, giveaways, tickets…"),
-    h("div", { class: "grid two" },
+    discordBackupCard(),
+    h("div", { class: "grid two mt14" },
       h("div", { class: "card" }, h("h2", {}, "⬇️ Sauvegarder"), h("p", { class: "muted" }, "Télécharge un fichier avec toutes les données. Fais-le régulièrement, et avant chaque grosse modification."), dl,
         h("p", { class: "help mt12 mb0" }, "Le mot de passe du panneau et les connexions ne sont jamais inclus.")),
-      h("div", { class: "card" }, h("h2", {}, "♻️ Restaurer"), h("p", { class: "muted" }, "Remplace les données actuelles par celles d'une sauvegarde. Le bot redémarre pour l'appliquer."), h("p", { class: "help" }, "⚠️ Sur Render, il faut un Disk (formule payante) : sans lui, Render efface les fichiers quand le bot redémarre et la restauration est perdue."), field("Fichier de sauvegarde", file), info, h("div", { class: "mt12" }, restore)))
+      h("div", { class: "card" }, h("h2", {}, "♻️ Restaurer"), h("p", { class: "muted" }, "Remplace les données actuelles par celles d'une sauvegarde. Le bot redémarre pour l'appliquer."), h("p", { class: "help" }, "La sauvegarde remise est aussi envoyée dans le salon de sauvegarde Discord : elle tient même si Render efface le disque."), field("Fichier de sauvegarde", file), info, h("div", { class: "mt12" }, restore)))
   );
 }
 async function waitForRestart() {

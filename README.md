@@ -125,11 +125,39 @@ Sur la formule gratuite, Render endort le service après **15 minutes sans visit
 
 ## Garder les données sur Render
 
-Sur Render, le disque est effacé à chaque redéploiement : la config des serveurs, les niveaux, l'économie, les statistiques et l'historique seraient perdus. Deux solutions :
-- ajouter un **Disk** au service (Render → ton service → **Disks** → Add Disk), avec comme *Mount Path* `/opt/render/project/src/data` ;
-- ou télécharger une **sauvegarde** depuis la page 💾 avant chaque mise à jour.
+Sur Render gratuit, le disque est effacé à chaque redémarrage ou mise à jour. Sans protection, la config des serveurs, les niveaux, l'économie, les avertissements et l'historique seraient perdus.
 
-La **restauration** d'une sauvegarde a besoin du Disk : elle redémarre le bot, et sans Disk Render efface les fichiers au redémarrage.
+**C'est automatique : sauvegarde dans un salon Discord privé.**
+
+Au premier démarrage, le bot crée le salon privé `#sauvegarde-bot`. Seuls le bot et les administrateurs le voient. Ne le supprime pas.
+
+Le bot y envoie le contenu de `data/` dans un fichier compressé :
+- toutes les 10 minutes, si quelque chose a changé (la fréquence se règle sur le site) ;
+- juste avant chaque arrêt (redémarrage, mise à jour Render…).
+
+Au démarrage, si le disque est vide, le bot récupère tout seul la dernière sauvegarde **avant** de charger ses modules.
+
+Pendant une mise à jour Render, le nouveau bot démarre avant que l'ancien s'arrête. Quand l'ancien envoie sa dernière sauvegarde, le nouveau redémarre une fois pour la récupérer. Rien n'est perdu.
+
+Les 10 dernières sauvegardes sont gardées dans le salon (réglable de 3 à 25).
+
+Depuis la page 💾 Sauvegarde du site, tu peux :
+- voir les sauvegardes du salon ;
+- en envoyer une tout de suite ;
+- revenir à l'une d'elles (le bot redémarre).
+
+Sur Discord :
+- `/sauvegarde maintenant` envoie une sauvegarde tout de suite ;
+- `/sauvegarde statut` montre la dernière sauvegarde et les réglages ;
+- `/sauvegarde restaurer` revient à la dernière sauvegarde du salon.
+
+Le salon est retrouvé grâce au repère `[sauvegarde-bot]` dans son sujet, donc tu peux le renommer. Pour imposer un autre salon, mets son ID dans la variable `SAUVEGARDE_SALON_ID`. Pour tout couper, mets `SAUVEGARDE_DISCORD=0`.
+
+Le mot de passe du panneau et les connexions au site ne sont jamais envoyés.
+
+⚠️ Les sauvegardes contiennent tout, y compris les messages privés échangés depuis le site : garde ce salon privé.
+
+Tu peux aussi télécharger une sauvegarde en fichier depuis la page 💾. Quand tu restaures un fichier, il est aussi envoyé dans le salon, donc il tient même si Render efface le disque.
 
 ## Le port
 
@@ -161,6 +189,21 @@ Depuis la page **💬 Messages privés**, tu parles aux membres **en message pri
 - Les conversations sont gardées dans `data/panel-dms.json` (les 300 derniers messages par membre).
 - Le membre doit accepter les MP des membres de votre serveur commun, sinon le site affiche « Ce membre n'accepte pas les messages privés du bot ».
 - Rien à activer sur le portail développeur Discord : recevoir les MP n'a pas besoin d'intent privilégié.
+
+## Mute temporaire (/tempmute)
+
+`/tempmute membre:@x duree:3j raison:…` rend un membre muet pour une durée. Exemples de durée : `30m`, `2h`, `1h30`, `3j`, `2sem`, `1mois`, `1an` (1 an au maximum).
+
+Le bot utilise l'exclusion temporaire de Discord : le membre ne peut plus écrire, parler en vocal ni réagir.
+- **Plus de 28 jours** : Discord limite une exclusion à 28 jours, alors le bot la renouvelle tout seul jusqu'à la fin.
+- **Départ et retour** : si le membre quitte le serveur et revient pendant son mute, il est de nouveau muet.
+- **À la fin** : le membre reçoit un MP, et c'est noté dans les logs des sanctions.
+
+`/tempmutes` liste les mutes en cours. `/unmute`, ou « Retirer l'exclusion » sur Discord, lève le mute.
+
+Sur le site, l'onglet **Modération** a une carte « ⏳ Mutes temporaires » pour rendre muet, voir les mutes en cours et les lever.
+
+Les administrateurs et le propriétaire du serveur ne peuvent pas être rendus muets : Discord ne le permet pas.
 
 ## Rôles automatiques à l'arrivée
 
@@ -239,9 +282,11 @@ panel/features.js        membres, modération, giveaways, tickets, statistiques,
 panel/commands-runner.js lance les vraies commandes slash du bot depuis le site
 panel/storage.js         fichiers du panneau : connexions, historique, statistiques
 panel/backup.js          création et restauration des sauvegardes
+panel/sauvegarde-discord.js  envoi et récupération des sauvegardes dans le salon Discord privé
+panel/restaurer-depuis-discord.js  récupère la dernière sauvegarde au démarrage (disque effacé)
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

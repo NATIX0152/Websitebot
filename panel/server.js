@@ -786,6 +786,50 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return { available: true, ...ext.get(g) };
   }, { describe: ({ result }) => `Giveaways réservés à ${result?.roleName ? `@${result.roleName}` : "« Gérer le serveur »"}` });
 
+  /* ---------- Sauvegarde automatique dans un salon Discord ---------- */
+  const svgExt = () => (extensions || []).find((e) => e.sauvegardeDiscord)?.sauvegardeDiscord;
+  svgExt()?.setFlush(() => {
+    flush?.();
+    storage.flushAll();
+  });
+  const svgNeed = () => {
+    const ext = svgExt();
+    if (!ext) throw new HttpError(503, "Extension sauvegarde Discord absente du bot");
+    return ext;
+  };
+  const svgRun = async (fn) => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+  };
+  route("GET", "/api/sauvegarde-discord", async () => {
+    const ext = svgExt();
+    if (!ext) return { available: false };
+    const st = ext.status();
+    let backups = [];
+    let listError = null;
+    if (!st.disabledByEnv) {
+      try {
+        backups = (await ext.list()).map(({ url, ...b }) => b);
+      } catch (err) {
+        listError = err.message;
+      }
+    }
+    return { available: true, ...st, backups, listError };
+  });
+  route("POST", "/api/sauvegarde-discord", ({ body }) => svgRun(() => ({ available: true, ...svgNeed().configure(body || {}) })), {
+    describe: ({ body }) => ("enabled" in body ? `Sauvegarde Discord ${body.enabled ? "activée" : "coupée"}` : "Sauvegarde Discord : réglages modifiés"),
+  });
+  route("POST", "/api/sauvegarde-discord/maintenant", () => svgRun(() => svgNeed().backupNow("manuel", { force: true })), {
+    describe: () => "Sauvegarde envoyée dans Discord",
+  });
+  route("POST", "/api/sauvegarde-discord/restaurer", ({ body }) => svgRun(async () => ({ ok: true, ...(await svgNeed().restoreFrom(snowflake(body.messageId, "Sauvegarde"))) })), {
+    describe: ({ result }) => `Restauration de la sauvegarde Discord du ${result?.createdAt ?? "?"}`,
+  });
+
   /* ---------- Rôles automatiques à l'arrivée ---------- */
   const autoroleExt = () => {
     const ext = (extensions || []).find((e) => e.autorole)?.autorole;
@@ -821,6 +865,38 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     },
   });
 
+  /* ---------- Mutes temporaires ---------- */
+  const tempmuteExt = () => {
+    const ext = (extensions || []).find((e) => e.tempmute)?.tempmute;
+    if (!ext) throw new HttpError(503, "Extension mute temporaire absente du bot");
+    return ext;
+  };
+  const tempmuteList = async (g) =>
+    Promise.all(tempmuteExt().list(g).map(async (e) => ({ ...e, user: await userInfo(e.userId), byUser: await userInfo(e.by) })));
+  route("GET", "/api/guilds/:id/tempmutes", async ({ params }) => {
+    const g = getGuild(params.id);
+    if (!(extensions || []).some((e) => e.tempmute)) return { available: false };
+    return { available: true, list: await tempmuteList(g) };
+  });
+  route("POST", "/api/guilds/:id/tempmutes", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = tempmuteExt();
+    try {
+      if (body.remove) await ext.remove(g, snowflake(body.remove, "Membre"), client.user);
+      else if (body.add) {
+        const duree = String(body.duree ?? "").slice(0, 30);
+        const raison = body.raison ? String(body.raison).slice(0, 400) : null;
+        await ext.add(g, snowflake(body.add, "Membre"), duree, raison, client.user);
+      } else throw new Error("Rien à faire");
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+    return { available: true, list: await tempmuteList(g) };
+  }, {
+    describe: ({ body }) => (body.remove ? `Mute temporaire levé : ${body.remove}` : `Mute temporaire (${body.duree}) : ${body.add}`),
+  });
+
   /* ---------- Avis des tickets ---------- */
   const avisExt = () => (extensions || []).find((e) => e.avis);
   route("GET", "/api/guilds/:id/avis", async ({ params }) => {
@@ -846,7 +922,7 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return { ok: true };
   }, { describe: ({ body }) => `Avis des tickets ${body.enabled ? "activés" : "désactivés"}` });
 
-  registerFeatures({ route, client, store, storage, getGuild, userInfo, bad, HttpError, dataDir, flushBot: flush, snowflake });
+  registerFeatures({ route, client, store, storage, getGuild, userInfo, bad, HttpError, dataDir, flushBot: flush, snowflake, pushRestore: (backup) => svgExt()?.pushBackup(backup) });
 
   /* ---------- Historique des actions ---------- */
   const chName = (g, id) => (id ? `#${g?.channels.cache.get(id)?.name ?? id}` : "aucun salon");

@@ -11,7 +11,8 @@ const path = require("path");
 
 const FORMAT = "discord-bot-backup";
 // Fichiers propres au panneau : jamais sauvegardés ni écrasés
-const SKIP = new Set(["panel-password.txt", "panel-sessions.json", "panel-power.json", ".restore"]);
+// (.sauvegarde-discord.json : état de la sauvegarde dans Discord, propre à chaque machine)
+const SKIP = new Set(["panel-password.txt", "panel-sessions.json", "panel-power.json", ".restore", ".sauvegarde-discord.json"]);
 const MAX_FILES = 2000;
 
 function walk(dir, base = dir, out = []) {
@@ -101,4 +102,7 @@ function applyPendingRestore(dataDir) {
   return true;
 }
 
-module.exports = { createBackup, stageRestore, applyPendingRestore };
+/** Y a-t-il déjà des données du bot dans data/ (hors fichiers du panneau) ? */
+const hasData = (dataDir) => walk(dataDir).length > 0;
+
+module.exports = { createBackup, stageRestore, applyPendingRestore, hasData };
