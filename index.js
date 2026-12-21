@@ -82265,11 +82265,13 @@ var client = new Client2({
     // /stats, /u (temps en vocal)
     GatewayIntentBits.GuildMessageReactions,
     // rôles par réaction
-    GatewayIntentBits.GuildInvites
+    GatewayIntentBits.GuildInvites,
     // suivi des invitations
+    GatewayIntentBits.DirectMessages
+    // messages privés (panneau web)
   ],
   // Partials : réagir sur un message envoyé avant le dernier redémarrage
-  partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User]
+  partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User, Partials.Channel]
 });
 // ==== Extensions ====
 // Fonctions ajoutées au bot, une par fichier dans le dossier extensions/ (ex. /classementvocal)

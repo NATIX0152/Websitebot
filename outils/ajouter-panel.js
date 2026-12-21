@@ -38,6 +38,17 @@ const GUARDS = [
     "    function startVoiceXp(client2) {\n      setInterval(() => {\n        if (!client2.isReady()) return;\n",
     "levels → startVoiceXp",
   ],
+  // Messages privés (page « Messages privés » du panneau) : recevoir les MP des membres
+  [
+    "    GatewayIntentBits.GuildInvites\n    // suivi des invitations\n  ],",
+    "    GatewayIntentBits.GuildInvites,\n    // suivi des invitations\n    GatewayIntentBits.DirectMessages\n    // messages privés (panneau web)\n  ],",
+    "intents du client",
+  ],
+  [
+    "partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User]",
+    "partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User, Partials.Channel]",
+    "partials du client",
+  ],
 ];
 
 function replaceOnce(search, replacement, label) {

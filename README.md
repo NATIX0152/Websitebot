@@ -21,6 +21,7 @@ Ton bot Discord, avec un **panneau web** pour le gérer à distance depuis ton n
 | ↳ 👋 Arrivées / départs | Activer les messages, choisir le salon, modifier le texte, le titre et la couleur de l'image. |
 | ↳ 📈 Niveaux & économie | Annonces de niveau, nom et emoji de la monnaie, `/voler`, **récompenses de niveau** (rôles), **boutique**, classements niveaux et richesse. |
 | ↳ ✉️ Envoyer un message | Faire parler le bot dans un salon, en texte simple ou en embed, avec un aperçu façon Discord en direct. |
+| 💬 **Messages privés** | **Parler aux membres en MP au nom du bot** : chercher un membre, lui écrire, et voir ses réponses arriver en direct (avec un compteur de messages non lus dans le menu). Aussi accessible depuis la fiche d'un membre. |
 | 🎭 **Statut du bot** | Choisir un statut fixe (En ligne, Inactif, Ne pas déranger) et une activité, ou revenir au statut automatique. |
 | 🖥️ **Console** | Voir en direct ce que le bot écrit dans sa console, avec filtres (alertes, erreurs, actions du panneau), recherche et pause. |
 | 📜 **Historique** | Toutes les actions faites depuis le site (qui, quoi, quand, sur quel serveur). Gardé même après un redémarrage. |
@@ -141,6 +142,16 @@ node outils/ajouter-panel.js chemin/vers/index.js --sans-token
 ```
 Le script ajoute les quelques lignes qui chargent le panneau. Avec `--sans-token`, il retire aussi le token écrit dans le fichier.
 
+## Messages privés
+
+Depuis la page **💬 Messages privés**, tu parles aux membres **en message privé, au nom du bot** :
+- Cherche un membre (pseudo ou ID) en haut à gauche, ou clique sur **💬 Message privé** dans sa fiche.
+- Écris ton message puis appuie sur **Entrée** pour l'envoyer (**Maj + Entrée** pour aller à la ligne, 2000 caractères au maximum).
+- Quand un membre écrit au bot en MP, son message s'affiche **en direct** (texte, images et fichiers). Un compteur rouge dans le menu indique les messages non lus.
+- Les conversations sont gardées dans `data/panel-dms.json` (les 300 derniers messages par membre).
+- Le membre doit accepter les MP des membres de votre serveur commun, sinon le site affiche « Ce membre n'accepte pas les messages privés du bot ».
+- Rien à activer sur le portail développeur Discord : recevoir les MP n'a pas besoin d'intent privilégié.
+
 ## Organisation des fichiers
 
 ```
@@ -150,6 +161,7 @@ panel/features.js        membres, modération, giveaways, tickets, statistiques,
 panel/commands-runner.js lance les vraies commandes slash du bot depuis le site
 panel/storage.js         fichiers du panneau : connexions, historique, statistiques
 panel/backup.js          création et restauration des sauvegardes
+panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
 extensions/              fonctions ajoutées au bot (ex. /classementvocal), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js

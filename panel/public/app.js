@@ -802,14 +802,15 @@ async function router() {
   stopPolling();
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const page = parts[0] || "";
-  const nav = { "": "dashboard", serveurs: "guilds", statut: "presence", console: "console", historique: "history", sauvegarde: "backup" }[page] || "dashboard";
+  const nav = { "": "dashboard", serveurs: "guilds", statut: "presence", console: "console", messages: "dms", historique: "history", sauvegarde: "backup" }[page] || "dashboard";
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
-  const titles = { dashboard: "Tableau de bord", guilds: "Serveurs", presence: "Statut du bot", console: "Console", history: "Historique", backup: "Sauvegarde" };
+  const titles = { dashboard: "Tableau de bord", guilds: "Serveurs", presence: "Statut du bot", console: "Console", dms: "Messages privés", history: "Historique", backup: "Sauvegarde" };
   document.title = `${titles[nav]} · Panneau du bot`;
   loading();
   try {
     if (page === "serveurs" && parts[1]) await pageGuild(parts[1], parts[2], parts[3]);
     else if (page === "historique") await pageHistory();
+    else if (page === "messages") await pageDms(parts[1]);
     else if (page === "sauvegarde") await pageBackup();
     else if (page === "serveurs") await pageGuilds();
     else if (page === "statut") await pagePresence();
@@ -834,6 +835,7 @@ async function start() {
   $("#login").classList.add("hidden");
   $("#app").classList.remove("hidden");
   live.connect();
+  refreshDmBadge();
   router();
   if (!statusTimer) statusTimer = setInterval(() => {
     if (!$("#app").classList.contains("hidden")) refreshStatus().catch(() => {});
@@ -1171,17 +1173,18 @@ function relative(d) {
 const live = {
   es: null,
   connected: false,
-  handlers: { status: new Set(), log: new Set() },
+  handlers: { status: new Set(), log: new Set(), dm: new Set() },
   connect() {
     if (this.es || !window.EventSource) return;
     const es = new EventSource("/api/events");
     this.es = es;
-    for (const ev of ["status", "log"]) {
+    for (const ev of ["status", "log", "dm"]) {
       es.addEventListener(ev, (e) => {
         this.connected = true;
         let d;
         try { d = JSON.parse(e.data); } catch { return; }
         if (ev === "status") paintStatus(d);
+        if (ev === "dm") onDmEvent(d);
         this.handlers[ev].forEach((fn) => fn(d));
       });
     }
@@ -1378,7 +1381,8 @@ function memberProfile(g, uid) {
       m.timeoutUntil && h("button", { class: "btn", onclick: () => cmd({ name: "unmute", preset: base, title: `Rendre la parole à ${m.display}` }) }, "🔊 Unmute"),
       m.inGuild && h("button", { class: "btn danger", disabled: !m.can.kick, onclick: () => cmd({ name: "kick", preset: base, danger: true, confirmLabel: "Expulser", title: `Expulser ${m.display}` }) }, "👢 Expulser"),
       !m.banned && h("button", { class: "btn danger", disabled: m.inGuild && !m.can.ban, onclick: () => cmd({ name: "ban", preset: base, danger: true, confirmLabel: "Bannir", title: `Bannir ${m.display}` }) }, "🔨 Bannir"),
-      m.banned && h("button", { class: "btn", onclick: () => cmd({ name: "unban", preset: { utilisateur: uid }, title: `Débannir ${m.display}` }) }, "🔓 Débannir")
+      m.banned && h("button", { class: "btn", onclick: () => cmd({ name: "unban", preset: { utilisateur: uid }, title: `Débannir ${m.display}` }) }, "🔓 Débannir"),
+      !m.bot && h("a", { class: "btn", href: `#/messages/${uid}` }, "💬 Message privé")
     );
     const noPerm = m.inGuild && (!m.can.kick || !m.can.ban || !m.can.mute) && !m.isOwner
       ? h("p", { class: "help mt12 mb0" }, "Certaines actions sont grisées : le rôle du bot est en dessous de celui de ce membre.")
@@ -1834,6 +1838,164 @@ function tabBoards(g) {
   };
   load();
   return root;
+}
+
+/* ======================================================================
+ * Page « Messages privés » : parler aux membres en MP, au nom du bot
+ * ====================================================================== */
+const DM_G = { roles: [], allChannels: [] }; // pas de serveur en MP : mentions affichées génériquement
+let dmView = null; // fonction appelée quand un MP arrive pendant que la page est ouverte
+function setDmBadge(n) {
+  const b = $("#dm-badge");
+  if (!b) return;
+  b.textContent = n > 99 ? "99+" : String(n || "");
+  b.classList.toggle("hidden", !n);
+}
+async function refreshDmBadge() {
+  const d = await api("/api/dms").catch(() => null);
+  if (d) setDmBadge(d.unread);
+}
+function onDmEvent(d) {
+  if (typeof d.unread === "number") setDmBadge(d.unread);
+  if (dmView) dmView(d);
+  else if (d.message?.from === "user") toast("💬 Nouveau message privé reçu");
+}
+const timeShort = (ts) => {
+  const d = new Date(ts);
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
+};
+
+async function pageDms(uid) {
+  const list = h("div", { class: "dm-list" });
+  const search = h("input", { type: "search", placeholder: "Écrire à… (pseudo ou ID)", autocomplete: "off" });
+  const results = h("div", { class: "picker-menu hidden" });
+  const chat = h("div", { class: "dm-chat" });
+  const layout = h("div", { class: `dm-layout ${uid ? "has-chat" : ""}` },
+    h("div", { class: "card dm-side" }, h("div", { class: "picker" }, h("div", { class: "search" }, search), results), list),
+    h("div", { class: "card dm-main" }, chat));
+
+  let conversations = [];
+  const renderList = () => {
+    list.replaceChildren(...(conversations.length
+      ? conversations.map((c) => h("a", { class: `dm-item ${c.userId === uid ? "active" : ""}`, href: `#/messages/${c.userId}` },
+          avatar(c.user?.avatar, "avatar sm"),
+          h("div", { class: "grow" },
+            h("div", { class: "dm-item-top" }, h("span", { class: "name" }, c.user?.name ?? c.userId), h("span", { class: "muted small" }, timeShort(c.lastAt))),
+            h("div", { class: `muted small dm-preview ${c.unread ? "unread" : ""}` }, c.last.from === "bot" ? "Toi : " : "", c.last.content || "…")),
+          c.unread ? h("span", { class: "nav-badge" }, String(c.unread)) : null))
+      : [h("p", { class: "muted small center" }, "Aucune conversation. Cherche un membre au-dessus pour lui écrire.")]));
+  };
+  const loadList = async () => {
+    const d = await api("/api/dms");
+    conversations = d.conversations;
+    setDmBadge(d.unread);
+    renderList();
+  };
+
+  // Recherche d'un membre pour démarrer une conversation
+  let timer;
+  search.addEventListener("input", () => {
+    clearTimeout(timer);
+    const q = search.value.trim();
+    if (q.length < 2) return results.classList.add("hidden");
+    timer = setTimeout(async () => {
+      const found = await api(`/api/dms/search?q=${encodeURIComponent(q)}`).catch(() => []);
+      results.replaceChildren(...(found.length
+        ? found.map((m) => h("a", { class: "picker-item", href: `#/messages/${m.id}` }, avatar(m.avatar, "avatar sm"),
+            h("div", {}, h("div", { class: "bold" }, m.display || m.name), h("div", { class: "muted small" }, m.guild ? `${m.name} · ${m.guild}` : m.name))))
+        : [h("div", { class: "picker-empty" }, "Aucun membre trouvé")]));
+      results.classList.remove("hidden");
+    }, 250);
+  });
+  search.addEventListener("blur", () => setTimeout(() => results.classList.add("hidden"), 200));
+
+  // Conversation ouverte
+  let messagesBox = null;
+  const bubble = (m) => h("div", { class: `dm-msg ${m.from === "bot" ? "me" : "them"}` },
+    h("div", { class: "dm-bubble" },
+      m.content ? h("div", { class: "text" }, md(DM_G, m.content)) : null,
+      ...(m.embeds || []).map((e) => h("div", { class: "dm-embed" }, md(DM_G, e))),
+      ...(m.attachments || []).map((a) => a.image
+        ? h("a", { href: a.url, target: "_blank", rel: "noopener" }, h("img", { class: "dattach", src: a.url, alt: a.name }))
+        : h("a", { href: a.url, target: "_blank", rel: "noopener" }, `📎 ${a.name}`))),
+    h("div", { class: "dm-meta" }, m.from === "bot" ? (m.fromPanel ? "Envoyé depuis le site · " : "Envoyé par le bot · ") : "", new Date(m.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })));
+  const scrollDown = () => messagesBox && (messagesBox.scrollTop = messagesBox.scrollHeight);
+
+  async function openChat() {
+    if (!uid) {
+      chat.replaceChildren(empty("💬", "Choisis une conversation, ou cherche un membre pour lui écrire au nom du bot."));
+      return;
+    }
+    chat.replaceChildren(h("div", { class: "skeleton tall" }));
+    let d;
+    try {
+      d = await api(`/api/dms/${uid}`);
+    } catch (e) {
+      return chat.replaceChildren(empty("😕", e.message));
+    }
+    setDmBadge(d.unread);
+    const c = conversations.find((x) => x.userId === uid);
+    if (c) { c.unread = 0; renderList(); }
+    messagesBox = h("div", { class: "dm-messages" },
+      d.messages.length ? d.messages.map(bubble) : h("p", { class: "muted center" }, "Aucun message pour l'instant. Écris le premier !"));
+    const input = h("textarea", { placeholder: `Écrire à ${d.user.display || d.user.name}… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)`, maxlength: 2000, rows: 2 });
+    const counter = h("span", { class: "muted small" }, "0 / 2000");
+    const sendBtn = h("button", { class: "btn primary", type: "submit" }, "Envoyer");
+    input.addEventListener("input", () => (counter.textContent = `${input.value.length} / 2000`));
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
+    const form = h("form", {
+      class: "dm-composer",
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const content = input.value.trim();
+        if (!content) return;
+        try {
+          const r = await act(sendBtn, () => api(`/api/dms/${uid}`, { content }), null);
+          input.value = "";
+          counter.textContent = "0 / 2000";
+          addMessage(r.message);
+          input.focus();
+        } catch {}
+      },
+    }, input, h("div", { class: "dm-composer-bar" }, counter, sendBtn));
+    const addMessage = (m) => {
+      if (!m || messagesBox.querySelector(`[data-id="${m.id}"]`)) return;
+      messagesBox.querySelector("p.center")?.remove();
+      const el = bubble(m);
+      el.dataset.id = m.id;
+      messagesBox.append(el);
+      scrollDown();
+    };
+    d.messages.forEach((m, i) => (messagesBox.children[i].dataset.id = m.id));
+    chat.replaceChildren(
+      h("div", { class: "dm-head" },
+        h("a", { class: "back dm-back", href: "#/messages" }, "←"),
+        avatar(d.user.avatar, "avatar sm"),
+        h("div", { class: "grow" }, h("div", { class: "bold" }, d.user.display || d.user.name), h("div", { class: "muted small" }, d.user.name, d.guilds.length ? ` · ${d.guilds.join(", ")}` : " · aucun serveur en commun"))),
+      messagesBox,
+      d.user.bot ? h("p", { class: "muted center" }, "On ne peut pas écrire à un bot.") : form);
+    scrollDown();
+    if (!d.user.bot) input.focus();
+    openChat.add = addMessage;
+  }
+
+  dmView = (ev) => {
+    if (ev.userId === uid && openChat.add) {
+      openChat.add(ev.message);
+      if (ev.message.from === "user") api(`/api/dms/${uid}/read`, {}).then((r) => setDmBadge(r.unread)).catch(() => {});
+    } else if (ev.message?.from === "user") toast("💬 Nouveau message privé");
+    loadList().catch(() => {});
+  };
+  pageCleanup.push(() => (dmView = null));
+
+  show(pageHead("Messages privés", "Parle aux membres en message privé, au nom du bot. Leurs réponses arrivent ici en direct."), layout);
+  await loadList();
+  await openChat();
 }
 
 start();

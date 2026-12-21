@@ -14,6 +14,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const { createRunner, CommandError } = require("./commands-runner.js");
+const { createDms } = require("./dms.js");
 const { createStorage } = require("./storage.js");
 const registerFeatures = require("./features.js");
 
@@ -592,6 +593,56 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return out;
   });
 
+  /* ---------- Messages privés ---------- */
+  const dms = createDms({ client, discord, dataDir, notify: (d) => broadcast("dm", d) });
+  process.on("exit", () => dms.flush());
+  route("GET", "/api/dms", async () => {
+    const list = dms.conversations().slice(0, 200);
+    const users = await Promise.all(list.map((c) => userInfo(c.userId)));
+    return { unread: dms.totalUnread(), conversations: list.map((c, i) => ({ ...c, user: users[i] })) };
+  });
+  route("GET", "/api/dms/search", async ({ query }) => {
+    const q = String(query.get("q") || "").trim();
+    if (q.length < 2) return [];
+    if (/^\d{15,22}$/.test(q)) {
+      const u = await client.users.fetch(q).catch(() => null);
+      return u && !u.bot ? [{ id: u.id, name: u.tag || u.username, display: u.globalName || u.username, avatar: u.displayAvatarURL({ size: 64 }), guild: null }] : [];
+    }
+    const found = new Map();
+    for (const g of [...client.guilds.cache.values()].slice(0, 15)) {
+      const res = await g.members.search({ query: q, limit: 10 }).catch(() => null);
+      for (const m of res?.values() ?? []) {
+        if (m.user.bot || found.has(m.id)) continue;
+        found.set(m.id, { id: m.id, name: m.user.tag || m.user.username, display: m.displayName, avatar: m.displayAvatarURL({ size: 64 }), guild: g.name });
+      }
+      if (found.size >= 15) break;
+    }
+    return [...found.values()];
+  });
+  route("GET", "/api/dms/:uid", async ({ params }) => {
+    const uid = snowflake(params.uid, "Membre");
+    const user = await client.users.fetch(uid).catch(() => null);
+    const mutual = client.guilds.cache.filter((g) => g.members.cache.has(uid)).map((g) => g.name);
+    return {
+      user: user ? { id: uid, name: user.tag || user.username, display: user.globalName || user.username, avatar: user.displayAvatarURL({ size: 128 }), bot: user.bot } : { id: uid, name: "Utilisateur inconnu", avatar: null },
+      guilds: mutual,
+      messages: dms.messages(uid),
+      unread: dms.markRead(uid),
+    };
+  });
+  route("POST", "/api/dms/:uid", async ({ params, body }) => {
+    if (!client.isReady()) throw new HttpError(409, "Le bot est hors ligne : remets-le en ligne depuis le tableau de bord");
+    const uid = snowflake(params.uid, "Membre");
+    try {
+      const { user, entry } = await dms.send(uid, body.content);
+      console.log(`[Panneau] 💬 MP envoyé à ${user.tag} : ${entry.content.slice(0, 80)}`);
+      return { ok: true, message: entry, user: user.tag };
+    } catch (err) {
+      throw bad(err.message);
+    }
+  }, { describe: ({ result }) => `Message privé envoyé à ${result?.user ?? "un membre"}` });
+  route("POST", "/api/dms/:uid/read", ({ params }) => ({ unread: dms.markRead(snowflake(params.uid, "Membre")) }), { audit: false });
+
   /* ---------- Drops ---------- */
   route("GET", "/api/guilds/:id/drops", async ({ params }) => {
     const g = getGuild(params.id);
@@ -671,9 +722,10 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
       eventClients.delete(client_);
     });
   }
-  logListeners.add((line) => {
-    for (const c of eventClients) c.push("log", line);
-  });
+  logListeners.add((line) => broadcast("log", line));
+  function broadcast(event, payload) {
+    for (const c of eventClients) c.push(event, payload);
+  }
   setInterval(() => {
     if (!eventClients.size) return;
     const s = status();
