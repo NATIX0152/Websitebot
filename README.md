@@ -80,6 +80,14 @@ Les réglages sont ceux que tu changes déjà avec les commandes slash : modifie
    - sur ton PC : http://localhost:3000
    - sur un hébergeur : `http://ADRESSE_DU_SERVEUR:PORT`. L'adresse et le port sont affichés dans le tableau de bord de ton hébergeur, souvent sous « Network » ou « Allocations ».
 
+## Classement vocal
+
+La commande **`/classementvocal`** affiche le top 10 des membres qui ont passé le plus de temps en vocal **cette semaine** (du lundi au lundi), sur la même image que `/classementmessage` : podium avec les photos de profil, puis les places 4 à 10 avec le temps (`45 min`, `3 h`, `12 h 05 min`).
+- Le temps est compté minute par minute. Les salons AFK et les bots ne comptent pas, et rien n'est compté quand le bot est hors ligne.
+![Classement vocal](docs/classement-vocal.jpg)
+
+- Les données sont dans `data/weekly-voice.json`. Le module est dans `extensions/classement-vocal.js`, avec l'image `extensions/assets/classement-vocal.jpg`.
+
 ## Mettre le bot en ligne ou hors ligne
 
 Sur le tableau de bord, le bouton **⏸️ Mettre hors ligne** déconnecte le bot de Discord : il apparaît hors ligne et ne répond plus aux commandes. Le site, lui, reste accessible. Le bouton **▶️ Mettre en ligne** le reconnecte.
@@ -133,6 +141,7 @@ panel/commands-runner.js lance les vraies commandes slash du bot depuis le site
 panel/storage.js         fichiers du panneau : connexions, historique, statistiques
 panel/backup.js          création et restauration des sauvegardes
 panel/public/            la page web (HTML, CSS, JavaScript)
-outils/ajouter-panel.js  branche le panneau sur une nouvelle version de index.js
+extensions/              fonctions ajoutées au bot (ex. /classementvocal), chargées au démarrage
+outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

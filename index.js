@@ -82271,6 +82271,42 @@ var client = new Client2({
   // Partials : réagir sur un message envoyé avant le dernier redémarrage
   partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User]
 });
+// ==== Extensions ====
+// Fonctions ajoutées au bot, une par fichier dans le dossier extensions/ (ex. /classementvocal)
+var extensions = [];
+(() => {
+  const fs = require("fs");
+  const path = require("path");
+  const dir = path.join(require_paths().ROOT, "extensions");
+  if (!fs.existsSync(dir)) return;
+  for (const name of fs.readdirSync(dir).filter((f) => f.endsWith(".js")).sort()) {
+    try {
+      const ext = require(path.join(dir, name))({
+        client,
+        discord: require_src(),
+        canvas: require_canvas(),
+        weeklyboard,
+        dataDir: require_paths().DATA_DIR
+      });
+      extensions.push(ext);
+      commands.definitions.push(...ext.definitions);
+      const category = ui.CATEGORIES?.find((c) => c.id === ext.helpCategory);
+      if (category) {
+        const at = category.commands.indexOf(ext.helpAfter);
+        category.commands.splice(at === -1 ? category.commands.length : at + 1, 0, ...ext.definitions.map((d) => d.name));
+      }
+    } catch (err) {
+      console.error(`❌ Extension ${name} impossible à charger :`, err);
+    }
+  }
+  if (!extensions.length) return;
+  const handle = commands.handle;
+  commands.handle = (interaction) => {
+    const ext = extensions.find((e) => e.handles(interaction.commandName));
+    return ext ? ext.handle(interaction) : handle(interaction);
+  };
+})();
+// ==== fin extensions ====
 // ==== Panneau web ====
 var panel = null;
 (() => {
@@ -82290,6 +82326,7 @@ var panel = null;
         levels.flush();
         weeklyboard.flush();
         invites._flush();
+        for (const ext of extensions) ext.flush?.();
       },
       // Mettre le bot en ligne / hors ligne depuis le panneau
       login: () => client.login(TOKEN),
@@ -82298,6 +82335,7 @@ var panel = null;
         levels.flush();
         invites._flush();
         weeklyboard.flush();
+        for (const ext of extensions) ext.flush?.();
         if (client.isReady()) {
           await Promise.race([statusvoice.shutdown(client), new Promise((r) => setTimeout(r, 5e3))]);
           await new Promise((r) => setTimeout(r, 300));
