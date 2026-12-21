@@ -17,7 +17,7 @@ const fs = require("fs");
 const path = require("path");
 
 const DEFAULT_BEFORE_S = 10; // messages des autres supprimés s'ils sont arrivés dans ces secondes AVANT le sien
-const CLEANUP_MS = 8000; // pendant ce temps après le déclenchement, les messages des autres sont supprimés
+const CLEANUP_MS = 6000; // pendant ce temps après le déclenchement, les messages des autres sont supprimés
 
 module.exports = function lockAuto({ client, discord, dataDir, logger }) {
   const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, Events, OverwriteType } = discord;
@@ -53,14 +53,48 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     message.author.id === trap.userId || (!!trap.roleId && !!message.member?.roles.cache.has(trap.roleId));
   const who = (t) => [t.userId ? `<@${t.userId}>` : null, t.roleId ? `<@&${t.roleId}>` : null].filter(Boolean).join(" ou ");
 
-  async function removeAfter(channel, state) {
-    const after = await channel.messages.fetch({ after: state.triggerId, limit: 100 }).catch(() => null);
-    const bad = [...(after?.values() ?? [])].filter((m) => !isTarget(state.trap, m) && m.author.id !== client.user.id);
-    if (!bad.length) return 0;
-    const fresh = bad.filter((m) => Date.now() - m.createdTimestamp < 13 * 864e5);
-    if (fresh.length >= 2) await channel.bulkDelete(fresh, true).catch(() => Promise.all(fresh.map((m) => m.delete().catch(() => {}))));
-    else await Promise.all(fresh.map((m) => m.delete().catch(() => {})));
-    return bad.length;
+  // IDs déjà supprimés (ou en cours) par salon, pour ne jamais supprimer deux fois
+  const doneIds = new Map();
+  const markDone = (channelId, ids) => {
+    if (!doneIds.has(channelId)) doneIds.set(channelId, new Set());
+    const set = doneIds.get(channelId);
+    const fresh = ids.filter((id) => !set.has(id));
+    fresh.forEach((id) => set.add(id));
+    return fresh;
+  };
+
+  /** Supprime tout de suite (1 message : suppression directe, plusieurs : une seule requête groupée). */
+  async function wipe(channel, messages) {
+    const ids = markDone(channel.id, messages.filter((m) => Date.now() - m.createdTimestamp < 13 * 864e5).map((m) => m.id));
+    if (!ids.length) return 0;
+    if (ids.length === 1) await channel.messages.delete(ids[0]).catch(() => {});
+    else await channel.bulkDelete(ids, true).catch(() => Promise.all(ids.map((id) => channel.messages.delete(id).catch(() => {}))));
+    return ids.length;
+  }
+
+  // Messages à supprimer : ceux des autres, juste avant (fenêtre « avant ») ou après celui de la cible
+  const isBadAfter = (state, m) => BigInt(m.id) > BigInt(state.triggerId) && !isTarget(state.trap, m) && m.author.id !== client.user.id;
+  const isBadBefore = (state, since, m) => BigInt(m.id) < BigInt(state.triggerId) && m.createdTimestamp >= since && !isTarget(state.trap, m) && m.author.id !== client.user.id;
+  const sinceOf = (state, trigger) => trigger.createdTimestamp - (state.trap.before ?? DEFAULT_BEFORE_S) * 1000;
+
+  /** Version rapide : uniquement les messages déjà en mémoire (aucune requête pour les trouver). */
+  function wipeFromCache(channel, state, trigger) {
+    const since = sinceOf(state, trigger);
+    const useBefore = (state.trap.before ?? DEFAULT_BEFORE_S) > 0;
+    const bad = [...channel.messages.cache.values()].filter((m) => isBadAfter(state, m) || (useBefore && isBadBefore(state, since, m)));
+    return wipe(channel, bad);
+  }
+
+  /** Version complète : demande à Discord les messages autour, pour ceux que le bot n'avait pas en mémoire. */
+  async function wipeFromDiscord(channel, state, trigger) {
+    const since = sinceOf(state, trigger);
+    const useBefore = (state.trap.before ?? DEFAULT_BEFORE_S) > 0;
+    const [after, before] = await Promise.all([
+      channel.messages.fetch({ after: state.triggerId, limit: 100, cache: false }).catch(() => null),
+      useBefore ? channel.messages.fetch({ before: state.triggerId, limit: 50, cache: false }).catch(() => null) : null,
+    ]);
+    const bad = [...(after?.values() ?? [])].filter((m) => isBadAfter(state, m)).concat([...(before?.values() ?? [])].filter((m) => isBadBefore(state, since, m)));
+    return wipe(channel, bad);
   }
 
   /*
@@ -137,17 +171,6 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     return false;
   }
 
-  async function removeBefore(channel, state, trigger) {
-    const seconds = state.trap.before ?? DEFAULT_BEFORE_S;
-    if (!seconds) return 0;
-    const since = trigger.createdTimestamp - seconds * 1000;
-    const before = await channel.messages.fetch({ before: trigger.id, limit: 100 }).catch(() => null);
-    const bad = [...(before?.values() ?? [])].filter((m) => m.createdTimestamp >= since && !isTarget(state.trap, m) && m.author.id !== client.user.id);
-    if (bad.length >= 2) await channel.bulkDelete(bad, true).catch(() => Promise.all(bad.map((m) => m.delete().catch(() => {}))));
-    else await Promise.all(bad.map((m) => m.delete().catch(() => {})));
-    return bad.length;
-  }
-
   client.on(Events.MessageCreate, async (message) => {
     if (!message.guild) return;
     const channelId = message.channelId;
@@ -155,7 +178,7 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     // Juste après le verrouillage : on supprime les messages des autres arrivés en même temps
     const state = cleaning.get(channelId);
     if (state && Date.now() < state.until) {
-      if (!isTarget(state.trap, message) && message.author.id !== client.user.id && BigInt(message.id) > BigInt(state.triggerId)) {
+      if (isBadAfter(state, message) && markDone(channelId, [message.id]).length) {
         message.delete().catch(() => {});
         state.deleted++;
       }
@@ -174,6 +197,8 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     const reason = `/lockauto : message de ${message.author.tag}`;
     let locked = true;
     let lockError = null;
+    // Suppression ET verrouillage en même temps (on n'attend pas l'un pour faire l'autre)
+    const fastWipe = wipeFromCache(channel, s, message).catch(() => 0);
     try {
       await lockChannel(channel, reason);
     } catch (err) {
@@ -185,12 +210,12 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     if (locked && trap.message !== false) {
       channel.send({ content: `🔒 ${channel} est verrouillé.`, allowedMentions: { parse: [] } }).catch(() => {});
     }
-    const [afterCount, beforeCount] = await Promise.all([removeAfter(channel, s), removeBefore(channel, s, message).catch(() => 0)]);
-    s.deleted += afterCount;
-    s.deletedBefore = beforeCount;
+    s.deleted += await fastWipe;
+    s.deleted += await wipeFromDiscord(channel, s, message).catch(() => 0);
     setTimeout(async () => {
-      s.deleted += await removeAfter(channel, s).catch(() => 0);
+      s.deleted += await wipeFromDiscord(channel, s, message).catch(() => 0);
       cleaning.delete(channelId);
+      doneIds.delete(channelId);
       // Vérification : @everyone peut-il encore écrire ? Si oui, on refait comme /lock
       if (locked && everyoneCanWrite(channel)) {
         await channel.permissionOverwrites
@@ -203,7 +228,7 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
       logger.log(message.guild, {
         level: locked ? "warn" : "danger",
         title: locked ? "Salon verrouillé automatiquement (/lockauto)" : "/lockauto : verrouillage impossible",
-        description: `${channel} : ${message.author} a écrit → ${locked ? "salon verrouillé" : `verrouillage impossible (${lockError}). Il me faut « Gérer les salons » et « Gérer les rôles » (ou Administrateur).`}.\n${s.deletedBefore || 0} message(s) des autres supprimé(s) juste avant le sien, ${s.deleted} après.\n[Voir le message](${message.url}) · \`/unlock\` pour déverrouiller.`,
+        description: `${channel} : ${message.author} a écrit → ${locked ? "salon verrouillé" : `verrouillage impossible (${lockError}). Il me faut « Gérer les salons » et « Gérer les rôles » (ou Administrateur).`}.\n${s.deleted} message(s) des autres supprimé(s) (juste avant et juste après le sien).\n[Voir le message](${message.url}) · \`/unlock\` pour déverrouiller.`,
       });
     }, CLEANUP_MS).unref?.();
   });
