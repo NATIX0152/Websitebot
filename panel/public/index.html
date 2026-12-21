@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Panneau du bot</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- Connexion -->
+  <section id="login" class="login hidden">
+    <form id="login-form" class="login-card">
+      <div class="logo">🤖</div>
+      <h1>Panneau du bot</h1>
+      <p class="muted">Entre le mot de passe du panneau.</p>
+      <input id="login-password" type="password" placeholder="Mot de passe" autocomplete="current-password" required>
+      <button class="btn primary" type="submit">Se connecter</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </section>
+
+  <!-- Application -->
+  <div id="app" class="app hidden">
+    <aside class="sidebar">
+      <div class="bot-card">
+        <img id="bot-avatar" class="avatar" alt="">
+        <div>
+          <div id="bot-name" class="bot-name">…</div>
+          <div id="bot-state" class="pill">…</div>
+        </div>
+      </div>
+      <nav>
+        <a href="#/" data-nav="dashboard">📊 Tableau de bord</a>
+        <a href="#/serveurs" data-nav="guilds">🌐 Serveurs</a>
+        <a href="#/statut" data-nav="presence">🎭 Statut du bot</a>
+        <a href="#/console" data-nav="console">🖥️ Console</a>
+      </nav>
+      <button id="logout" class="btn ghost small">Se déconnecter</button>
+    </aside>
+    <main id="view" class="view"></main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

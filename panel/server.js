@@ -1,0 +1,496 @@
+/*
+ * Panneau web du bot : un petit serveur HTTP (sans dépendance) lancé en même
+ * temps que le bot. index.js le charge avec :
+ *   require("./panel/server.js")({ client, discord, store, logger, registerCommands, dataDir })
+ * (discord = la librairie discord.js déjà incluse dans index.js)
+ *
+ * Réglages (fichier .env à côté de index.js) :
+ *   PANEL_PASSWORD=ton_mot_de_passe   (sinon un mot de passe est généré dans data/panel-password.txt)
+ *   PANEL_PORT=3000                   (sinon SERVER_PORT ou PORT fourni par l'hébergeur, sinon 3000)
+ */
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+
+const PUBLIC_DIR = path.join(__dirname, "public");
+const SESSION_TTL = 7 * 24 * 3600 * 1000;
+const MAX_BODY = 100 * 1024;
+const PROTECTIONS = ["antiraid", "antinuke", "antilink", "antispam", "antiinsulte"];
+
+// Valeurs par défaut des modules du bot (copiées depuis index.js)
+const WELCOME_DEFAULTS = {
+  arrivee: {
+    enabled: false, channelId: null, image: true, background: null, color: "#7C5CFF",
+    message: "Bienvenue {membre} sur **{serveur}** ! Tu es notre **{compte}ᵉ** membre 🎉",
+    title: "BIENVENUE", subtitle: "Membre n°{compte}",
+  },
+  depart: {
+    enabled: false, channelId: null, image: true, background: null, color: "#ED4245",
+    message: "**{pseudo}** a quitté le serveur. Nous sommes maintenant **{compte}**.",
+    title: "AU REVOIR", subtitle: "Nous sommes maintenant {compte}",
+  },
+};
+const LEVELS_DEFAULTS = { enabled: false, channelId: null, message: "🎉 Bravo {membre}, tu passes **niveau {niveau}** !", rewards: {}, ignored: [], color: "#7C5CFF" };
+const ECONOMY_DEFAULTS = { name: "pièces", emoji: "🪙", robEnabled: true, shop: [] };
+
+
+/* ---------- Console : on garde les dernières lignes pour le panneau ---------- */
+const logBuffer = [];
+let logSeq = 0;
+function captureConsole() {
+  for (const level of ["log", "info", "warn", "error"]) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => {
+      original(...args);
+      const text = args
+        .map((a) => (a instanceof Error ? a.stack || a.message : typeof a === "string" ? a : safeJson(a)))
+        .join(" ");
+      logBuffer.push({ id: ++logSeq, t: Date.now(), level, text: text.slice(0, 4000) });
+      if (logBuffer.length > 500) logBuffer.shift();
+    };
+  }
+}
+function safeJson(v) {
+  try { return JSON.stringify(v); } catch { return String(v); }
+}
+
+/* ---------- Mot de passe & sessions ---------- */
+function loadPassword(dataDir) {
+  if (process.env.PANEL_PASSWORD) return { password: process.env.PANEL_PASSWORD, generated: false };
+  const file = path.join(dataDir, "panel-password.txt");
+  try {
+    const saved = fs.readFileSync(file, "utf8").trim();
+    if (saved) return { password: saved, generated: true, file };
+  } catch {}
+  const password = crypto.randomBytes(12).toString("base64url");
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(file, password + "\n", { mode: 0o600 });
+  return { password, generated: true, file };
+}
+const sha = (s) => crypto.createHash("sha256").update(String(s)).digest();
+const sessions = new Map(); // token -> expiration
+const attempts = new Map(); // ip -> { count, until }
+
+function clientIp(req) {
+  return req.socket.remoteAddress || "?";
+}
+function tooManyAttempts(ip) {
+  const a = attempts.get(ip);
+  return a && a.count >= 5 && a.until > Date.now();
+}
+function recordFailure(ip) {
+  const a = attempts.get(ip);
+  if (!a || a.until < Date.now()) attempts.set(ip, { count: 1, until: Date.now() + 15 * 60e3 });
+  else a.count++;
+}
+function readCookie(req, name) {
+  const header = req.headers.cookie || "";
+  for (const part of header.split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(v.join("="));
+  }
+  return null;
+}
+function isAuthed(req) {
+  const token = readCookie(req, "panel_session");
+  if (!token) return false;
+  const exp = sessions.get(token);
+  if (!exp || exp < Date.now()) { sessions.delete(token); return false; }
+  return true;
+}
+
+/* ---------- Petites aides HTTP ---------- */
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const bad = (msg) => new HttpError(400, msg);
+
+function send(res, status, body, headers = {}) {
+  const isJson = typeof body !== "string" && !Buffer.isBuffer(body);
+  res.writeHead(status, {
+    "Content-Type": isJson ? "application/json; charset=utf-8" : headers["Content-Type"] || "text/plain; charset=utf-8",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+    ...headers,
+  });
+  res.end(isJson ? JSON.stringify(body) : body);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > MAX_BODY) { reject(new HttpError(413, "Requête trop grosse")); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch { reject(bad("JSON invalide")); }
+    });
+    req.on("error", reject);
+  });
+}
+const STATIC = {
+  "/": ["index.html", "text/html; charset=utf-8"],
+  "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+  "/style.css": ["style.css", "text/css; charset=utf-8"],
+};
+const CSP = "default-src 'self'; img-src 'self' https://cdn.discordapp.com data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+/* ---------- Vérifications ---------- */
+const str = (v, max, name) => {
+  if (typeof v !== "string") throw bad(`${name} : texte attendu`);
+  if (v.length > max) throw bad(`${name} : ${max} caractères maximum`);
+  return v;
+};
+const bool = (v, name) => {
+  if (typeof v !== "boolean") throw bad(`${name} : vrai/faux attendu`);
+  return v;
+};
+const color = (v) => {
+  if (!/^#[0-9a-f]{6}$/i.test(v)) throw bad("Couleur invalide (format #RRGGBB)");
+  return v.toUpperCase();
+};
+const snowflake = (v, name = "ID") => {
+  if (typeof v !== "string" || !/^\d{15,22}$/.test(v)) throw bad(`${name} invalide`);
+  return v;
+};
+
+module.exports = function startPanel({ client, discord, store, logger, registerCommands, dataDir }) {
+  const { ChannelType, ActivityType, EmbedBuilder, PermissionFlagsBits } = discord;
+  const ACTIVITY_TYPES = {
+    joue: ActivityType.Playing,
+    regarde: ActivityType.Watching,
+    ecoute: ActivityType.Listening,
+    participe: ActivityType.Competing,
+    perso: ActivityType.Custom,
+  };
+  captureConsole();
+  const { password, generated, file } = loadPassword(dataDir);
+  const passwordHash = sha(password);
+  let forcedPresence = null;
+  const startedAt = Date.now();
+
+  function getGuild(id) {
+    const g = client.guilds.cache.get(id);
+    if (!g) throw new HttpError(404, "Serveur introuvable (le bot n'y est pas)");
+    return g;
+  }
+  function textChannel(guild, id) {
+    if (id === null || id === "") return null;
+    const ch = guild.channels.cache.get(snowflake(id, "Salon"));
+    if (!ch || !ch.isTextBased()) throw bad("Salon introuvable ou pas un salon texte");
+    return ch;
+  }
+  const userInfo = async (id) => {
+    const u = client.users.cache.get(id) || (await client.users.fetch(id).catch(() => null));
+    return { id, name: u ? u.tag || u.username : "Utilisateur inconnu", avatar: u ? u.displayAvatarURL({ size: 64 }) : null };
+  };
+
+  function guildSummary(g) {
+    return { id: g.id, name: g.name, icon: g.iconURL({ size: 128 }), members: g.memberCount };
+  }
+
+  async function guildDetails(g) {
+    const cfg = store.get(g.id);
+    const channels = [...g.channels.cache.values()]
+      .filter((c) => c.isTextBased() && c.type !== ChannelType.DM && !c.isThread())
+      .sort((a, b) => (a.parent?.rawPosition ?? -1) - (b.parent?.rawPosition ?? -1) || a.rawPosition - b.rawPosition)
+      .map((c) => ({ id: c.id, name: c.name, category: c.parent?.name ?? null }));
+    const owner = await userInfo(g.ownerId);
+    return {
+      ...guildSummary(g),
+      owner,
+      createdAt: g.createdTimestamp,
+      channelsCount: g.channels.cache.size,
+      rolesCount: g.roles.cache.size,
+      boosts: g.premiumSubscriptionCount ?? 0,
+      channels,
+      protections: Object.fromEntries(PROTECTIONS.map((k) => [k, !!cfg[k]])),
+      logTypes: Object.entries(logger.TYPES).map(([id, t]) => ({ id, label: t.label, emoji: t.emoji, desc: t.desc })),
+      logChannels: logger.channelsOf(g.id),
+      whitelist: await Promise.all((cfg.whitelist || []).map(userInfo)),
+      insultWords: cfg.insultWords || [],
+      welcome: {
+        arrivee: { ...WELCOME_DEFAULTS.arrivee, ...(cfg.welcome_arrivee || {}) },
+        depart: { ...WELCOME_DEFAULTS.depart, ...(cfg.welcome_depart || {}) },
+      },
+      levels: { ...LEVELS_DEFAULTS, ...(cfg.levels || {}) },
+      economy: { ...ECONOMY_DEFAULTS, ...(cfg.economy || {}) },
+    };
+  }
+
+  function status() {
+    const u = client.user;
+    const ready = client.isReady();
+    return {
+      online: ready,
+      tag: u?.tag ?? null,
+      id: u?.id ?? null,
+      avatar: u?.displayAvatarURL({ size: 256 }) ?? null,
+      ping: ready ? client.ws.ping : null,
+      uptime: ready ? client.uptime : 0,
+      processUptime: Date.now() - startedAt,
+      guilds: client.guilds.cache.size,
+      members: client.guilds.cache.reduce((n, g) => n + (g.memberCount || 0), 0),
+      memoryMb: Math.round(process.memoryUsage().rss / 1048576),
+      node: process.version,
+      invite: u ? `https://discord.com/oauth2/authorize?client_id=${u.id}&permissions=8&scope=bot%20applications.commands` : null,
+      presence: forcedPresence ? forcedPresence.panel : null,
+    };
+  }
+
+  /* ---------- Routes de l'API ---------- */
+  const routes = [];
+  const route = (method, pattern, handler) => {
+    const keys = [];
+    const re = new RegExp("^" + pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), "([^/]+)")) + "$");
+    routes.push({ method, re, keys, handler });
+  };
+
+  route("GET", "/api/status", () => status());
+
+  route("GET", "/api/guilds", () =>
+    [...client.guilds.cache.values()].sort((a, b) => b.memberCount - a.memberCount).map(guildSummary)
+  );
+
+  route("GET", "/api/guilds/:id", ({ params }) => guildDetails(getGuild(params.id)));
+
+  route("POST", "/api/guilds/:id/protections", ({ params, body }) => {
+    const g = getGuild(params.id);
+    if (!PROTECTIONS.includes(body.key)) throw bad("Protection inconnue");
+    store.set(g.id, body.key, bool(body.value, "Valeur"));
+    console.log(`[Panneau] ${g.name} : ${body.key} ${body.value ? "activé" : "désactivé"}`);
+    return { ok: true };
+  });
+
+  route("POST", "/api/guilds/:id/logs", ({ params, body }) => {
+    const g = getGuild(params.id);
+    if (!(body.type in logger.TYPES)) throw bad("Type de logs inconnu");
+    const ch = textChannel(g, body.channelId);
+    logger.setChannel(g.id, body.type, ch ? ch.id : null);
+    return { ok: true };
+  });
+
+  route("POST", "/api/guilds/:id/whitelist", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const id = snowflake(String(body.userId || "").trim(), "ID de membre");
+    const list = store.get(g.id).whitelist || [];
+    if (body.action === "add") {
+      if (!(await client.users.fetch(id).catch(() => null))) throw bad("Aucun utilisateur Discord avec cet ID");
+      if (!list.includes(id)) store.set(g.id, "whitelist", [...list, id]);
+    } else if (body.action === "remove") {
+      store.set(g.id, "whitelist", list.filter((x) => x !== id));
+    } else throw bad("Action inconnue");
+    return { ok: true };
+  });
+
+  route("POST", "/api/guilds/:id/insults", ({ params, body }) => {
+    const g = getGuild(params.id);
+    const word = str(body.word, 50, "Mot").trim().toLowerCase();
+    if (!word) throw bad("Mot vide");
+    const words = store.get(g.id).insultWords || [];
+    if (body.action === "add") {
+      if (words.length >= 300) throw bad("Maximum 300 mots");
+      if (!words.includes(word)) store.set(g.id, "insultWords", [...words, word]);
+    } else if (body.action === "remove") {
+      store.set(g.id, "insultWords", words.filter((w) => w !== word));
+    } else throw bad("Action inconnue");
+    return { ok: true };
+  });
+
+  route("POST", "/api/guilds/:id/welcome", ({ params, body }) => {
+    const g = getGuild(params.id);
+    if (!(body.type in WELCOME_DEFAULTS)) throw bad("Type inconnu");
+    const key = `welcome_${body.type}`;
+    const current = { ...WELCOME_DEFAULTS[body.type], ...(store.get(g.id)[key] || {}) };
+    const p = body.patch || {};
+    const next = { ...current };
+    if ("enabled" in p) next.enabled = bool(p.enabled, "Activé");
+    if ("image" in p) next.image = bool(p.image, "Image");
+    if ("channelId" in p) next.channelId = textChannel(g, p.channelId)?.id ?? null;
+    if ("message" in p) next.message = str(p.message, 1500, "Message");
+    if ("title" in p) next.title = str(p.title, 40, "Titre");
+    if ("subtitle" in p) next.subtitle = str(p.subtitle, 80, "Sous-titre");
+    if ("color" in p) next.color = color(p.color);
+    if (next.enabled && !next.channelId) throw bad("Choisis un salon avant d'activer");
+    store.set(g.id, key, next);
+    return { ok: true };
+  });
+
+  route("POST", "/api/guilds/:id/levels", ({ params, body }) => {
+    const g = getGuild(params.id);
+    const current = { ...LEVELS_DEFAULTS, ...(store.get(g.id).levels || {}) };
+    const p = body.patch || {};
+    if ("enabled" in p) current.enabled = bool(p.enabled, "Activé");
+    if ("channelId" in p) current.channelId = textChannel(g, p.channelId)?.id ?? null;
+    if ("message" in p) current.message = str(p.message, 500, "Message");
+    if ("color" in p) current.color = color(p.color);
+    store.set(g.id, "levels", current);
+    return { ok: true };
+  });
+
+  route("POST", "/api/guilds/:id/economy", ({ params, body }) => {
+    const g = getGuild(params.id);
+    const current = { ...ECONOMY_DEFAULTS, ...(store.get(g.id).economy || {}) };
+    const p = body.patch || {};
+    if ("name" in p) current.name = str(p.name, 30, "Nom de la monnaie").trim() || ECONOMY_DEFAULTS.name;
+    if ("emoji" in p) current.emoji = str(p.emoji, 60, "Emoji").trim() || ECONOMY_DEFAULTS.emoji;
+    if ("robEnabled" in p) current.robEnabled = bool(p.robEnabled, "Vol");
+    store.set(g.id, "economy", current);
+    return { ok: true };
+  });
+
+  route("POST", "/api/guilds/:id/send", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ch = textChannel(g, body.channelId);
+    if (!ch) throw bad("Choisis un salon");
+    const me = g.members.me;
+    if (me && !ch.permissionsFor(me)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
+      throw bad("Le bot n'a pas la permission d'écrire dans ce salon");
+    }
+    const content = str(body.content ?? "", 2000, "Message").trim();
+    const payload = { allowedMentions: { parse: body.allowMentions ? ["users", "roles", "everyone"] : [] } };
+    if (body.asEmbed) {
+      const embed = new EmbedBuilder().setColor(parseInt(color(body.color || "#7C5CFF").slice(1), 16));
+      const title = str(body.title ?? "", 256, "Titre").trim();
+      if (title) embed.setTitle(title);
+      if (content) embed.setDescription(content);
+      if (!title && !content) throw bad("Message vide");
+      payload.embeds = [embed];
+    } else {
+      if (!content) throw bad("Message vide");
+      payload.content = content;
+    }
+    const msg = await ch.send(payload);
+    console.log(`[Panneau] Message envoyé dans #${ch.name} (${g.name})`);
+    return { ok: true, url: msg.url };
+  });
+
+  route("POST", "/api/guilds/:id/leave", async ({ params }) => {
+    const g = getGuild(params.id);
+    await g.leave();
+    console.log(`[Panneau] Le bot a quitté ${g.name}`);
+    return { ok: true };
+  });
+
+  route("POST", "/api/presence", ({ body }) => {
+    if (body.reset) {
+      forcedPresence = null;
+      console.log("[Panneau] Statut automatique rétabli");
+      return { ok: true };
+    }
+    const statusValue = ["online", "idle", "dnd", "invisible"].includes(body.status) ? body.status : null;
+    if (!statusValue) throw bad("Statut invalide");
+    if (!(body.type in ACTIVITY_TYPES)) throw bad("Type d'activité invalide");
+    const text = str(body.text ?? "", 128, "Texte").trim();
+    const type = ACTIVITY_TYPES[body.type];
+    const activities = text ? [type === ActivityType.Custom ? { name: "custom", state: text, type } : { name: text, type }] : [];
+    forcedPresence = { presence: { status: statusValue, activities }, panel: { status: statusValue, type: body.type, text } };
+    if (client.isReady()) client.user.setPresence(forcedPresence.presence);
+    console.log(`[Panneau] Statut forcé : ${statusValue}${text ? ` — ${text}` : ""}`);
+    return { ok: true };
+  });
+
+  route("POST", "/api/commands/reload", async () => {
+    await Promise.all(client.guilds.cache.map((g) => registerCommands(g)));
+    console.log("[Panneau] Commandes slash ré-enregistrées");
+    return { ok: true };
+  });
+
+  route("POST", "/api/stop", () => {
+    console.log("[Panneau] Arrêt demandé depuis le panneau web");
+    // Utilise l'arrêt propre du bot (sauvegarde des données puis déconnexion)
+    setTimeout(() => process.emit("SIGTERM", "SIGTERM"), 300);
+    return { ok: true };
+  });
+
+  route("GET", "/api/logs", ({ query }) => {
+    const since = Number(query.get("since")) || 0;
+    return { lines: logBuffer.filter((l) => l.id > since), last: logSeq };
+  });
+
+  /* ---------- Serveur HTTP ---------- */
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://panel.local");
+    try {
+      if (req.method === "GET" && STATIC[url.pathname]) {
+        const [name, type] = STATIC[url.pathname];
+        return send(res, 200, fs.readFileSync(path.join(PUBLIC_DIR, name)), {
+          "Content-Type": type,
+          "Content-Security-Policy": CSP,
+          "Cache-Control": "no-cache",
+        });
+      }
+      if (!url.pathname.startsWith("/api/")) return send(res, 404, "Page introuvable");
+
+      // Protection CSRF : toutes les requêtes API doivent venir de notre page
+      if (req.headers["x-panel"] !== "1") throw new HttpError(403, "Requête refusée");
+
+      if (url.pathname === "/api/login" && req.method === "POST") {
+        const ip = clientIp(req);
+        if (tooManyAttempts(ip)) throw new HttpError(429, "Trop d'essais, réessaie dans 15 minutes");
+        const body = await readBody(req);
+        if (typeof body.password !== "string" || !crypto.timingSafeEqual(sha(body.password), passwordHash)) {
+          recordFailure(ip);
+          console.warn(`[Panneau] Mot de passe incorrect (IP ${ip})`);
+          throw new HttpError(401, "Mot de passe incorrect");
+        }
+        attempts.delete(ip);
+        const token = crypto.randomBytes(32).toString("hex");
+        sessions.set(token, Date.now() + SESSION_TTL);
+        const secure = req.headers["x-forwarded-proto"] === "https" || req.socket.encrypted ? "; Secure" : "";
+        console.log(`[Panneau] Connexion au panneau (IP ${ip})`);
+        return send(res, 200, { ok: true }, {
+          "Set-Cookie": `panel_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL / 1000}${secure}`,
+        });
+      }
+      if (url.pathname === "/api/logout" && req.method === "POST") {
+        sessions.delete(readCookie(req, "panel_session"));
+        return send(res, 200, { ok: true }, { "Set-Cookie": "panel_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" });
+      }
+      if (!isAuthed(req)) throw new HttpError(401, "Non connecté");
+
+      for (const r of routes) {
+        if (r.method !== req.method) continue;
+        const m = url.pathname.match(r.re);
+        if (!m) continue;
+        const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
+        const body = req.method === "POST" ? await readBody(req) : {};
+        return send(res, 200, await r.handler({ params, body, query: url.searchParams }));
+      }
+      throw new HttpError(404, "Route inconnue");
+    } catch (err) {
+      if (err instanceof HttpError) return send(res, err.status, { error: err.message });
+      // Erreur Discord ou autre : on la montre au panneau sans faire planter le bot
+      console.error("[Panneau] Erreur :", err.message);
+      return send(res, 500, { error: err.rawError?.message || err.message || "Erreur interne" });
+    }
+  });
+
+  const port = Number(process.env.PANEL_PORT || process.env.SERVER_PORT || process.env.PORT || 3000);
+  server.on("error", (err) => {
+    console.error(`[Panneau] Impossible de démarrer le panneau sur le port ${port} : ${err.message}`);
+  });
+  server.listen(port, "0.0.0.0", () => {
+    console.log(`🖥️  Panneau web en ligne sur le port ${port} (http://localhost:${port})`);
+    if (generated) {
+      console.log(`🔑 Mot de passe du panneau : ${password}`);
+      console.log(`   (enregistré dans ${file} — mets PANEL_PASSWORD=... dans .env pour choisir le tien)`);
+    }
+  });
+
+  setInterval(() => {
+    const now = Date.now();
+    for (const [t, exp] of sessions) if (exp < now) sessions.delete(t);
+  }, 3600e3).unref();
+
+  return {
+    presence: () => (forcedPresence ? forcedPresence.presence : null),
+    server,
+  };
+};

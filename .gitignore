@@ -1,0 +1,5 @@
+# Secrets : ne jamais envoyer sur GitHub
+.env
+# Données du bot (config des serveurs, niveaux, économie, mot de passe du panneau…)
+data/
+node_modules/
