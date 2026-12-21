@@ -174,7 +174,7 @@ Depuis la page **💬 Messages privés**, tu parles aux membres **en message pri
 Un deuxième `/lock`, qui se déclenche tout seul quand une personne choisie écrit.
 - **`/lockauto activer membre:@X role:@Y salon:#…`** : choisis un membre, un rôle, ou les deux. Le salon est par défaut celui où tu tapes la commande.
 - Dès que ce membre (ou quelqu'un qui a ce rôle) écrit dans le salon, le bot **verrouille le salon tout de suite**, comme `/lock`.
-- Si d'autres ont réussi à écrire juste après lui, leurs messages sont **supprimés** : le dernier message du salon est celui de la personne choisie. Le bot n'écrit rien dans le salon, tout va dans les logs.
+- Les messages des autres envoyés **juste avant** le sien (dans les **10 secondes** avant, réglable avec l'option `avant`, `0` pour ne rien supprimer avant) et **juste après** (avant que le verrouillage prenne effet) sont **supprimés**. Le dernier message du salon est celui de la personne choisie. Le bot n'écrit rien dans le salon, tout va dans les logs.
 - `/lockauto annuler` annule, `/lockauto liste` montre ceux qui attendent, `/unlock` déverrouille ensuite.
 - Le verrouillage reste en attente même si le bot redémarre (sur Render gratuit, seulement si les données ne sont pas effacées).
 - Il faut la permission **Gérer les salons**, et le bot a besoin de **Gérer les salons** et **Gérer les messages**. Sur le site : onglet 🔨 Modération → **🎯 Lock auto**.

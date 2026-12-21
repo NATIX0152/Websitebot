@@ -7,14 +7,16 @@
  *
  * Dès que le membre choisi (ou quelqu'un qui a le rôle choisi) écrit dans le salon,
  * le bot verrouille le salon tout de suite (comme /lock, /unlock le déverrouille) et
- * supprime les messages des autres envoyés juste après : le dernier message du salon
- * est celui de la personne choisie. Le bot n'écrit rien dans le salon.
+ * supprime les messages des autres envoyés juste avant (option « avant », 10 s par défaut)
+ * et juste après : le dernier message du salon est celui de la personne choisie.
+ * Le bot n'écrit rien dans le salon.
  *
  * Données : data/lock-auto.json → { channelId: { guildId, userId, roleId, by, at } }
  */
 const fs = require("fs");
 const path = require("path");
 
+const DEFAULT_BEFORE_S = 10; // messages des autres supprimés s'ils sont arrivés dans ces secondes AVANT le sien
 const CLEANUP_MS = 8000; // pendant ce temps après le déclenchement, les messages des autres sont supprimés
 
 module.exports = function lockAuto({ client, discord, dataDir, logger }) {
@@ -45,6 +47,17 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     const fresh = bad.filter((m) => Date.now() - m.createdTimestamp < 13 * 864e5);
     if (fresh.length >= 2) await channel.bulkDelete(fresh, true).catch(() => Promise.all(fresh.map((m) => m.delete().catch(() => {}))));
     else await Promise.all(fresh.map((m) => m.delete().catch(() => {})));
+    return bad.length;
+  }
+
+  async function removeBefore(channel, state, trigger) {
+    const seconds = state.trap.before ?? DEFAULT_BEFORE_S;
+    if (!seconds) return 0;
+    const since = trigger.createdTimestamp - seconds * 1000;
+    const before = await channel.messages.fetch({ before: trigger.id, limit: 100 }).catch(() => null);
+    const bad = [...(before?.values() ?? [])].filter((m) => m.createdTimestamp >= since && !isTarget(state.trap, m) && m.author.id !== client.user.id);
+    if (bad.length >= 2) await channel.bulkDelete(bad, true).catch(() => Promise.all(bad.map((m) => m.delete().catch(() => {}))));
+    else await Promise.all(bad.map((m) => m.delete().catch(() => {})));
     return bad.length;
   }
 
@@ -79,14 +92,16 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     } catch {
       locked = false;
     }
-    s.deleted += await removeAfter(channel, s);
+    const [afterCount, beforeCount] = await Promise.all([removeAfter(channel, s), removeBefore(channel, s, message).catch(() => 0)]);
+    s.deleted += afterCount;
+    s.deletedBefore = beforeCount;
     setTimeout(async () => {
       s.deleted += await removeAfter(channel, s).catch(() => 0);
       cleaning.delete(channelId);
       logger.log(message.guild, {
         level: locked ? "warn" : "danger",
         title: locked ? "Salon verrouillé automatiquement (/lockauto)" : "/lockauto : verrouillage impossible",
-        description: `${channel} : ${message.author} a écrit → ${locked ? "salon verrouillé" : "je n'ai pas la permission de verrouiller le salon"}.\n${s.deleted} message(s) des autres supprimé(s) après le sien.\n[Voir le message](${message.url}) · \`/unlock\` pour déverrouiller.`,
+        description: `${channel} : ${message.author} a écrit → ${locked ? "salon verrouillé" : "je n'ai pas la permission de verrouiller le salon"}.\n${s.deletedBefore || 0} message(s) des autres supprimé(s) juste avant le sien, ${s.deleted} après.\n[Voir le message](${message.url}) · \`/unlock\` pour déverrouiller.`,
       });
     }, CLEANUP_MS).unref?.();
   });
@@ -111,6 +126,7 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
         .addUserOption((o) => o.setName("membre").setDescription("Membre qui déclenche le verrouillage"))
         .addRoleOption((o) => o.setName("role").setDescription("Rôle qui déclenche le verrouillage"))
         .addChannelOption((o) => o.setName("salon").setDescription("Salon (par défaut : celui-ci)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildVoice))
+        .addIntegerOption((o) => o.setName("avant").setDescription(`Supprimer les messages des autres envoyés dans les X secondes avant le sien (défaut ${DEFAULT_BEFORE_S}, 0 = aucun)`).setMinValue(0).setMaxValue(600))
     )
     .addSubcommand((s) =>
       s
@@ -134,12 +150,13 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
       if (!channel.permissionsFor(me)?.has([PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages])) {
         return interaction.reply({ content: `❌ Il me faut les permissions « Gérer les salons » et « Gérer les messages » dans ${channel}.`, ephemeral: true });
       }
-      traps[channel.id] = { guildId: guild.id, userId: user?.id ?? null, roleId: role?.id ?? null, by: interaction.user.id, at: Date.now() };
+      const before = interaction.options.getInteger("avant") ?? DEFAULT_BEFORE_S;
+      traps[channel.id] = { guildId: guild.id, userId: user?.id ?? null, roleId: role?.id ?? null, before, by: interaction.user.id, at: Date.now() };
       save();
       logger.log(guild, { title: "Verrouillage automatique préparé", description: `${channel} se verrouillera dès que ${who(traps[channel.id])} y écrira (par ${interaction.user}).` });
       // Réponse visible seulement par toi : rien n'apparaît dans le salon
       return interaction.reply({
-        content: `🎯 Prêt : ${channel} se verrouillera **dès que** ${who(traps[channel.id])} y écrira. Les messages des autres envoyés juste après seront supprimés, pour que son message soit le dernier.\n-# \`/lockauto annuler\` pour annuler · \`/unlock\` pour déverrouiller ensuite.`,
+        content: `🎯 Prêt : ${channel} se verrouillera **dès que** ${who(traps[channel.id])} y écrira. Les messages des autres envoyés ${before ? `dans les **${before} s avant** son message et ` : ""}juste après seront supprimés, pour que son message soit le dernier.\n-# \`/lockauto annuler\` pour annuler · \`/unlock\` pour déverrouiller ensuite.`,
         ephemeral: true,
         allowedMentions: { parse: [] },
       });
@@ -153,7 +170,7 @@ module.exports = function lockAuto({ client, discord, dataDir, logger }) {
     const list = Object.entries(traps).filter(([, t]) => t.guildId === guild.id);
     return interaction.reply({
       content: list.length
-        ? `🎯 **Verrouillages automatiques en attente**\n${list.map(([id, t]) => `• <#${id}> → dès que ${who(t)} écrit (préparé par <@${t.by}>, <t:${Math.floor(t.at / 1000)}:R>)`).join("\n")}`
+        ? `🎯 **Verrouillages automatiques en attente**\n${list.map(([id, t]) => `• <#${id}> → dès que ${who(t)} écrit · supprime ${t.before ?? DEFAULT_BEFORE_S} s avant (préparé par <@${t.by}>, <t:${Math.floor(t.at / 1000)}:R>)`).join("\n")}`
         : "Aucun verrouillage automatique en attente.",
       ephemeral: true,
       allowedMentions: { parse: [] },
