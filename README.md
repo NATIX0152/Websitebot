@@ -2,20 +2,29 @@
 
 Ton bot Discord, avec un **panneau web** pour le gérer à distance depuis ton navigateur ou ton téléphone.
 
+![Tableau de bord](docs/tableau-de-bord.png)
+
 ## Ce que fait le panneau
 
 | Page | Ce que tu peux faire |
 |---|---|
 | 📊 **Tableau de bord** | Voir si le bot est en ligne, sa latence, son nombre de serveurs et de membres, sa mémoire. Recharger les commandes slash. Arrêter le bot. |
-| 🌐 **Serveurs** | Pour chaque serveur : |
+| 🌐 **Serveurs** | Rechercher un serveur, puis pour chacun : |
 | ↳ 🛡️ Protections | Activer ou désactiver l'anti-raid, l'anti-nuke, l'anti-lien, l'anti-spam et l'anti-insulte. Gérer la liste blanche et les mots interdits. |
 | ↳ 📜 Logs | Choisir le salon de chaque type de logs. |
 | ↳ 👋 Arrivées / départs | Activer les messages, choisir le salon, modifier le texte, le titre et la couleur de l'image. |
 | ↳ 📈 Niveaux & économie | Annonces de niveau, nom et emoji de la monnaie, activer ou désactiver `/voler`. |
-| ↳ ✉️ Envoyer un message | Faire parler le bot dans un salon, en texte simple ou en embed. |
+| ↳ ✉️ Envoyer un message | Faire parler le bot dans un salon, en texte simple ou en embed, avec un aperçu façon Discord en direct. |
 | ↳ 📋 Infos | Statistiques du serveur, faire quitter le serveur au bot. |
 | 🎭 **Statut du bot** | Choisir un statut fixe (En ligne, Inactif, Ne pas déranger) et une activité, ou revenir au statut automatique. |
-| 🖥️ **Console** | Voir en direct ce que le bot écrit dans sa console. |
+| 🖥️ **Console** | Voir en direct ce que le bot écrit dans sa console, avec filtres (alertes, erreurs, actions du panneau), recherche et pause. |
+
+<details><summary>Plus de captures</summary>
+
+![Protections](docs/protections.png)
+![Envoyer un message, avec aperçu en direct](docs/message.png)
+
+</details>
 
 Les réglages sont ceux que tu changes déjà avec les commandes slash : modifier quelque chose dans le panneau revient à le faire sur Discord, et inversement.
 
