@@ -657,3 +657,7 @@ details > summary:hover { color: var(--text); }
 /* Quiz : liste des questions défilante */
 .quiz-list { max-height: 420px; overflow-y: auto; margin-top: 8px; }
 .mb12 { margin-bottom: 12px; }
+
+/* Emojis du serveur */
+.emoji-grid { display: flex; flex-wrap: wrap; gap: 6px; max-height: 180px; overflow-y: auto; }
+.emoji-grid img { width: 32px; height: 32px; object-fit: contain; }

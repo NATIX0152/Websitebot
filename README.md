@@ -155,6 +155,15 @@ Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne
 - Pendant une partie, l'anti-spam ignore le salon.
 - Sur le site : onglet 🎉 Giveaways & tickets → carte **🧠 Quiz**, pour lancer, arrêter, ajouter, chercher et retirer des questions, voir le classement et le remettre à zéro.
 
+## Supprimer les emojis du serveur (/emojis)
+
+- **`/emojis supprimer [type:Tous|Non animés|Animés]`** (administrateurs) supprime les emojis de **Paramètres du serveur → Émoji**. Un bouton de confirmation s'affiche avant.
+  - Les **messages déjà envoyés ne sont pas supprimés**.
+  - Avant de supprimer, le bot garde une **copie** de chaque emoji (nom et image) dans `data/emojis-supprimes.json`. Elle part aussi dans la sauvegarde automatique.
+- **`/emojis restaurer`** remet les emojis copiés qui ne sont plus sur le serveur, tant qu'il reste des emplacements libres.
+- Le bot a besoin de la permission **Gérer les expressions**.
+- Sur le site : onglet **ℹ️ Infos** du serveur → carte **😀 Emojis du serveur**, qui affiche la liste et des boutons pour supprimer (tous, non animés ou animés) et pour remettre.
+
 ## Sommes-nous legit ? (/arewelegit)
 
 - **`/arewelegit [salon] [texte]`** (permission Gérer le serveur) poste « Sommes-nous legit ? ». Le message a ta **bannière** en grand, ta **photo** dans le petit carré, et deux boutons **✅ Legit** et **❌ Pas legit** avec leur compteur et le pourcentage.

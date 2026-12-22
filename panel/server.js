@@ -861,6 +861,28 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return legitPayload(g, ext);
   }, { describe: ({ body, guild }) => `« Sommes-nous legit ? » posté dans #${guild?.channels.cache.get(body.channelId)?.name ?? body.channelId}` });
 
+  /* ---------- Emojis du serveur ---------- */
+  const emojisExt = () => (extensions || []).find((e) => e.emojis)?.emojis;
+  route("GET", "/api/guilds/:id/emojis", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = emojisExt();
+    return ext ? { available: true, ...ext.info(g) } : { available: false };
+  });
+  route("POST", "/api/guilds/:id/emojis", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = emojisExt();
+    if (!ext) throw new HttpError(503, "Extension emojis absente du bot");
+    let r;
+    try {
+      if (body.action === "restaurer") r = await ext.restore(g, { by: "le panneau" });
+      else if (body.action === "supprimer") r = await ext.removeAll(g, { type: ["tous", "statiques", "animes"].includes(body.type) ? body.type : "tous", by: "le panneau" });
+      else throw new Error("Action inconnue");
+    } catch (err) {
+      throw bad(err.message);
+    }
+    return { available: true, result: r, ...ext.info(g) };
+  }, { describe: ({ body }) => (body.action === "restaurer" ? "Emojis du serveur remis" : "Emojis du serveur supprimés") });
+
   /* ---------- Règlement & hiérarchie ---------- */
   const extFor = (command) => (extensions || []).find((e) => e.handles?.(command));
   const KINDS = { reglement: "reglementdefinir", hierarchie: "hierarchiedefinir" };

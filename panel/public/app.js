@@ -572,6 +572,7 @@ function tabInfos(g) {
           "Quitter"
         ))
     ),
+    h("div", { class: "mt14" }, emojisCard(g)),
   ];
 }
 
@@ -685,6 +686,39 @@ function tabWelcome(g, reload) {
 }
 
 /* Rôles donnés automatiquement à chaque arrivée (/autorole) */
+/** Carte « Emojis du serveur » : tout supprimer (copie gardée) ou remettre. */
+function emojisCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const load = () => api(`/api/guilds/${g.id}/emojis`).then(render).catch(() => card.remove());
+  const run = async (btn, body, msg) => {
+    const r = await act(btn, () => api(`/api/guilds/${g.id}/emojis`, body), msg).catch(() => null);
+    if (r) render(r);
+  };
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const type = h("select", {}, [["tous", "Tous"], ["statiques", "Non animés"], ["animes", "Animés"]].map(([v, l]) => h("option", { value: v }, l)));
+    const del = h("button", { class: "btn danger", disabled: !d.count || !d.canManage }, `🗑️ Supprimer les emojis`);
+    del.addEventListener("click", () => {
+      const n = type.value === "tous" ? d.count : type.value === "animes" ? d.animated : d.count - d.animated;
+      if (!n) return toast("Aucun emoji de ce type", false);
+      if (!confirm(`Supprimer ${n} emoji(s) du serveur ?\nLes messages déjà envoyés ne sont pas touchés, et une copie est gardée pour les remettre.`)) return;
+      run(del, { action: "supprimer", type: type.value }, "Emojis supprimés");
+    });
+    const restore = d.saved ? h("button", { class: "btn", disabled: !d.canManage }, `↩️ Remettre les ${d.saved.count} emojis supprimés`) : null;
+    restore?.addEventListener("click", () => run(restore, { action: "restaurer" }, "Emojis remis"));
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, `😀 Emojis du serveur (${d.count})`)),
+      h("p", { class: "muted" }, "Supprime les emojis de Paramètres du serveur → Émoji. Les messages déjà envoyés ne sont pas touchés. Le bot garde une copie pour pouvoir les remettre. Sur Discord : /emojis supprimer, /emojis restaurer."),
+      !d.canManage ? h("p", { class: "warn-text" }, "⚠️ Le bot n'a pas la permission « Gérer les expressions ».") : null,
+      d.emojis.length ? h("div", { class: "emoji-grid" }, d.emojis.map((e) => h("img", { src: e.url, alt: e.name, title: `:${e.name}:`, loading: "lazy" }))) : h("p", { class: "muted" }, "Aucun emoji sur le serveur."),
+      h("div", { class: "row-inline mt12" }, type, del, restore),
+      d.saved ? h("p", { class: "muted small mt8" }, `Copie du ${fmtDate(d.saved.at, true)} : ${plural(d.saved.count, "emoji")}.`) : null,
+    ].filter(Boolean));
+  };
+  load();
+  return card;
+}
+
 function autoroleCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
   const send = async (body, okMsg, btn) => {
