@@ -1391,6 +1391,64 @@ function fmtDuration(ms) {
 }
 const ACTION_LABEL = { mute: "🔇 mute", kick: "👢 expulsion", ban: "🔨 bannissement" };
 
+/** Fenêtre « Pluie de drops » : le lot + les salons où il tombe (cochés par défaut : les salons publics). */
+async function rainDialog(g, onDone) {
+  const d = await api(`/api/guilds/${g.id}/pluiedrop`).catch((e) => (toast(e.message, false), null));
+  if (!d) return;
+  if (!d.available) return toast("La pluie de drops n'est pas disponible sur ce bot", false);
+  const lot = h("input", { placeholder: "Ex. Nitro 1 mois", maxlength: 200 });
+  const boxes = new Map();
+  const count = h("span", { class: "muted small" });
+  const go = h("button", { class: "btn primary" }, "🌧️ Lancer la pluie");
+  const refresh = () => {
+    const n = [...boxes.values()].filter((b) => b.checked).length;
+    count.textContent = `${plural(n, "salon")} coché${n > 1 ? "s" : ""}${n > d.max ? ` · ${d.max} au maximum` : ""}`;
+    count.className = `small ${n > d.max || !n ? "warn-text" : "muted"}`;
+    go.disabled = !n || n > d.max;
+  };
+  const groups = new Map();
+  for (const c of d.channels) {
+    const key = c.category || "Sans catégorie";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  const list = h("div", { class: "rain-list" }, [...groups].map(([cat, chans]) => {
+    const all = h("input", { type: "checkbox" });
+    const syncAll = () => (all.checked = chans.every((c) => boxes.get(c.id).checked));
+    all.addEventListener("change", () => { chans.forEach((c) => (boxes.get(c.id).checked = all.checked)); refresh(); });
+    const rows = chans.map((c) => {
+      const box = h("input", { type: "checkbox", checked: c.auto });
+      box.addEventListener("change", () => { syncAll(); refresh(); });
+      boxes.set(c.id, box);
+      return h("label", { class: "rain-row" }, box, h("span", { class: "grow" }, `# ${c.name}`), c.public ? null : h("span", { class: "pill" }, "🔒 privé"));
+    });
+    syncAll();
+    return h("div", { class: "rain-group" }, h("label", { class: "rain-cat" }, all, h("span", {}, cat)), rows);
+  }));
+  const setAll = (fn) => { for (const c of d.channels) boxes.get(c.id).checked = fn(c); list.querySelectorAll(".rain-cat input").forEach((x, i) => (x.checked = [...groups.values()][i].every((c) => boxes.get(c.id).checked))); refresh(); };
+  const quick = h("div", { class: "actions" },
+    h("button", { class: "btn small", type: "button", onclick: () => setAll((c) => c.auto) }, "Salons publics"),
+    h("button", { class: "btn small", type: "button", onclick: () => setAll(() => true) }, "Tout cocher"),
+    h("button", { class: "btn small", type: "button", onclick: () => setAll(() => false) }, "Tout décocher"));
+  const m = openModal("🌧️ Pluie de drops", h("div", {},
+    h("p", { class: "muted" }, "Le même lot tombe dans tous les salons cochés. Le premier qui clique, dans n'importe quel salon, gagne : tous les autres messages se ferment. Un seul gagnant. Sur Discord : .pluiedrop <lot>"),
+    field("Lot à gagner", lot),
+    h("div", { class: "card-head mt12" }, h("h3", { class: "m0" }, "Salons"), count),
+    quick,
+    d.channels.length ? list : h("p", { class: "muted" }, "Aucun salon où le bot peut écrire."),
+    h("div", { class: "mt12" }, go)), { wide: true });
+  refresh();
+  go.addEventListener("click", async () => {
+    if (!lot.value.trim()) return toast("Indique le lot à gagner", false), lot.focus();
+    const channelIds = d.channels.filter((c) => boxes.get(c.id).checked).map((c) => c.id);
+    const r = await act(go, () => api(`/api/guilds/${g.id}/pluiedrop`, { lot: lot.value.trim(), channelIds }), null).catch(() => null);
+    if (!r) return;
+    toast(`🌧️ Pluie lancée dans ${plural(r.sent, "salon")}${r.failed.length ? ` (échec : ${r.failed.join(", ")})` : ""}`);
+    m.close();
+    onDone?.();
+  });
+}
+
 function openModal(title, content, { wide = false } = {}) {
   const close = () => {
     back.remove();
@@ -1807,7 +1865,7 @@ function tabCommunity(g) {
       dropsCard.replaceChildren(
         h("div", { class: "card-head" }, h("h2", {}, `🎁 Drops${open.length ? ` en cours (${open.length})` : ""}`),
           h("div", { class: "actions" },
-            h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "pluiedrop", title: "Pluie de drops", desc: "Le même lot est posté dans tous les salons visibles par tout le monde (50 au maximum). Le premier qui clique, dans n'importe quel salon, gagne, et tous les autres messages se ferment. Tu peux limiter à une catégorie. Sur Discord : .pluiedrop <lot>", confirmLabel: "🌧️ Lancer la pluie", onDone: reload }) }, "🌧️ Pluie de drops"),
+            h("button", { class: "btn small", onclick: () => rainDialog(g, reload) }, "🌧️ Pluie de drops"),
             h("button", { class: "btn small primary", onclick: () => commandDialog(g, { name: "drop", title: "Lancer un drop", desc: "Le premier qui clique sur « Récupérer » gagne le lot. Un seul gagnant. Sur Discord, tu peux aussi écrire : .drop <lot>", confirmLabel: "Lancer le drop", onDone: reload }) }, "➕ Lancer un drop"))),
         dd.drops.length
           ? h("div", { class: "rows" }, dd.drops.map((x) => h("div", { class: "row-item" },
@@ -1817,7 +1875,12 @@ function tabCommunity(g) {
                 h("div", { class: "muted small" },
                   x.winner ? `🏆 ${x.winner} · récupéré en ${((x.claimedAt - x.createdAt) / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s` : h("span", { class: "warn-text" }, "En attente du premier clic…"),
                   ` · lancé par ${x.host} le ${fmtDate(x.createdAt, true)}${x.channel ? ` · ${x.rain && x.winner ? "gagné dans " : ""}#${x.channel}` : ""} · `,
-                  h("a", { href: x.url, target: "_blank", rel: "noopener" }, "voir"))))))
+                  h("a", { href: x.url, target: "_blank", rel: "noopener" }, "voir"))),
+              x.winner ? null : h("button", { class: "btn small ghost", onclick: async (e) => {
+                if (!confirm(x.rain ? `Annuler la pluie « ${x.prize} » ? Le drop est supprimé des ${x.rain} salons.` : `Annuler le drop « ${x.prize} » ?`)) return;
+                const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/drops/annuler`, { messageId: x.messageId }), x.rain ? "Pluie annulée" : "Drop annulé").catch(() => null);
+                if (r) reload();
+              } }, "Annuler"))))
           : h("p", { class: "muted m0" }, "Aucun drop pour l'instant. Sur Discord : ", h("code", { class: "dinline" }, ".drop Nitro 1 mois")));
     }).catch(() => dropsCard.remove());
     const avisCard = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));

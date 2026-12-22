@@ -662,10 +662,47 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
         host: names[d.hostId] ?? d.hostId,
         channel: g.channels.cache.get(d.channelId)?.name ?? null,
         rain: d.rainCount || 0,
+        messageId: d.messageId,
         url: `https://discord.com/channels/${g.id}/${d.channelId}/${d.messageId}`,
       })),
     };
   });
+
+  /* ---------- Pluie de drops (fenêtre dédiée du site) ---------- */
+  const dropExt = () => {
+    const ext = (extensions || []).find((e) => e.rain);
+    if (!ext) throw new HttpError(503, "Extension drops absente du bot");
+    return ext.rain;
+  };
+  // Le drop est lancé au nom de PANEL_DISCORD_ID, sinon du propriétaire (comme les commandes du site)
+  const dropHost = async (g) => {
+    const preferred = process.env.PANEL_DISCORD_ID?.trim();
+    return (preferred && (await g.members.fetch(preferred).catch(() => null))) || (await g.members.fetch(g.ownerId).catch(() => null)) || g.members.me;
+  };
+  route("GET", "/api/guilds/:id/pluiedrop", ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = (extensions || []).find((e) => e.rain)?.rain;
+    return ext ? { available: true, max: ext.max, channels: ext.channels(g) } : { available: false };
+  });
+  route("POST", "/api/guilds/:id/pluiedrop", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = dropExt();
+    const ids = Array.isArray(body.channelIds) ? body.channelIds.slice(0, ext.max).map((id) => snowflake(id, "Salon")) : null;
+    try {
+      return await ext.launch(g, await dropHost(g), String(body.lot ?? "").slice(0, 200), { channelIds: ids });
+    } catch (err) {
+      throw bad(err.message);
+    }
+  }, { describe: ({ body, result }) => `Pluie de drops « ${String(body.lot ?? "").slice(0, 60)} » dans ${result?.sent ?? "?"} salon(s)` });
+  route("POST", "/api/guilds/:id/drops/annuler", async ({ params, body }) => {
+    getGuild(params.id);
+    try {
+      return await dropExt().cancel(snowflake(body.messageId, "Drop"));
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+  }, { describe: ({ result }) => `Drop annulé : ${result?.prize ?? "?"}${result?.count > 1 ? ` (${result.count} salons)` : ""}` });
 
   /* ---------- Règlement & hiérarchie ---------- */
   const extFor = (command) => (extensions || []).find((e) => e.handles?.(command));

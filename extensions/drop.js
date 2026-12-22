@@ -120,18 +120,54 @@ module.exports = function drop({ client, discord, dataDir, logger }) {
     return best && best.members.size > 0 ? best : everyone;
   }
 
-  function rainChannels(guild, { categoryId = null, includePrivate = false } = {}) {
+  /**
+   * Salons textuels où le bot peut poster un drop, avec pour chacun :
+   * public (visible par tout le monde) et auto (choisi par défaut pour une pluie).
+   */
+  function candidateChannels(guild) {
     const me = guild.members.me;
     const everyone = audienceRole(guild);
     const need = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
     return [...guild.channels.cache.values()]
-      .filter((c) => c.type === 0 || c.type === 5)
-      .filter((c) => !categoryId || c.parentId === categoryId)
-      .filter((c) => c.permissionsFor(me)?.has(need))
-      .filter((c) => includePrivate || c.permissionsFor(everyone)?.has(PermissionFlagsBits.ViewChannel))
-      .filter((c) => !String(c.topic || "").includes("[sauvegarde-bot]") && !/^logs?[-・]/i.test(c.name))
+      .filter((c) => (c.type === 0 || c.type === 5) && c.permissionsFor(me)?.has(need))
       .sort((a, b) => (a.parent?.rawPosition ?? -1) - (b.parent?.rawPosition ?? -1) || a.rawPosition - b.rawPosition)
+      .map((channel) => {
+        const isPublic = !!channel.permissionsFor(everyone)?.has(PermissionFlagsBits.ViewChannel);
+        const excluded = String(channel.topic || "").includes("[sauvegarde-bot]") || /^logs?[-・]/i.test(channel.name);
+        return { channel, public: isPublic, excluded };
+      });
+  }
+
+  function rainChannels(guild, { categoryId = null, includePrivate = false, channelIds = null } = {}) {
+    const all = candidateChannels(guild);
+    if (channelIds) {
+      const wanted = new Set(channelIds);
+      return all.filter((x) => wanted.has(x.channel.id)).map((x) => x.channel).slice(0, RAIN_MAX_CHANNELS);
+    }
+    return all
+      .filter((x) => !x.excluded && (includePrivate || x.public) && (!categoryId || x.channel.parentId === categoryId))
+      .map((x) => x.channel)
       .slice(0, RAIN_MAX_CHANNELS);
+  }
+
+  /** Annule un drop (ou toute la pluie) pas encore récupéré : les messages sont supprimés. */
+  async function cancel(messageId) {
+    const d = drops[messageId];
+    if (!d) throw new Error("Drop introuvable.");
+    if (d.winnerId) throw new Error("Ce drop a déjà été récupéré.");
+    const ids = d.rainId ? Object.keys(drops).filter((id) => drops[id].rainId === d.rainId) : [messageId];
+    const entries = ids.map((id) => [id, drops[id]]);
+    for (const id of ids) delete drops[id];
+    save();
+    const queue = [...entries];
+    const worker = async () => {
+      while (queue.length) {
+        const [id, x] = queue.shift();
+        await client.channels.cache.get(x.channelId)?.messages.delete(id).catch(() => {});
+      }
+    };
+    await Promise.all(Array.from({ length: 5 }, worker));
+    return { count: ids.length, prize: d.prize };
   }
 
   /** Poste le même drop dans tous les salons. Renvoie { sent, failed, channels }. */
@@ -140,6 +176,7 @@ module.exports = function drop({ client, discord, dataDir, logger }) {
     if (!prize) throw new Error(`Indique le lot à gagner. Exemple : \`${RAIN_PREFIX} Nitro 1 mois\``);
     if (prize.length > MAX_PRIZE) throw new Error(`Le lot est trop long (${MAX_PRIZE} caractères maximum).`);
     const channels = rainChannels(guild, opts);
+    if (opts.channelIds && !opts.channelIds.length) throw new Error("Choisis au moins un salon.");
     if (!channels.length) throw new Error("Aucun salon où je peux poster le drop (il me faut Voir le salon, Envoyer des messages et Intégrer des liens).");
     const rainId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const hostName = member.displayName ?? member.user?.username ?? "le staff";
@@ -331,6 +368,19 @@ module.exports = function drop({ client, discord, dataDir, logger }) {
     helpCategory: "communaute",
     helpAfter: "giveaway",
     // Pour le panneau web
+    rain: {
+      max: RAIN_MAX_CHANNELS,
+      channels: (guild) =>
+        candidateChannels(guild).map((x) => ({
+          id: x.channel.id,
+          name: x.channel.name,
+          category: x.channel.parent?.name ?? null,
+          public: x.public,
+          auto: x.public && !x.excluded,
+        })),
+      launch: launchRain,
+      cancel,
+    },
     list: (guildId) => {
       const rains = new Map();
       const out = [];

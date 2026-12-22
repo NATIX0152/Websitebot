@@ -640,3 +640,11 @@ details > summary:hover { color: var(--text); }
 .lat-table th { color: var(--muted); font-weight: 500; }
 .chart-tip.right { transform: translateX(5%); }
 @media (max-width: 600px) { .lat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lat-value { font-size: 18px; } }
+
+/* Pluie de drops : choix des salons */
+.rain-list { max-height: 340px; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; padding: 4px 12px; margin-top: 10px; }
+.rain-group + .rain-group { border-top: 1px solid var(--border); }
+.rain-cat { display: flex; align-items: center; gap: 10px; padding: 10px 0 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; }
+.rain-row { display: flex; align-items: center; gap: 10px; padding: 6px 0 6px 4px; cursor: pointer; }
+.rain-row:hover { color: #fff; }
+.rain-list input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--brand); flex: none; }
