@@ -653,3 +653,7 @@ details > summary:hover { color: var(--text); }
 .row-inline { display: flex; gap: 8px; align-items: center; }
 .row-inline input { flex: 1; min-width: 0; }
 .row-inline .btn { flex: none; }
+
+/* Quiz : liste des questions défilante */
+.quiz-list { max-height: 420px; overflow-y: auto; margin-top: 8px; }
+.mb12 { margin-bottom: 12px; }

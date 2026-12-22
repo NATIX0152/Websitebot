@@ -782,6 +782,60 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return bingoPayload(g, ext);
   }, { describe: ({ body, guild }) => `Bingo arrêté dans #${guild?.channels.cache.get(body.stop)?.name ?? body.stop}` });
 
+  /* ---------- Quiz ---------- */
+  const quizExt = () => (extensions || []).find((e) => e.quiz)?.quiz;
+  const quizPayload = async (g, ext) => ({
+    available: true,
+    questions: ext.questions(g.id),
+    games: ext.games(g.id).map((x) => ({ ...x, channel: g.channels.cache.get(x.channelId)?.name ?? null })),
+    leaderboard: await Promise.all(ext.leaderboard(g.id, 10).map(async (s) => ({ ...s, user: await userInfo(s.userId) }))),
+  });
+  const needQuiz = () => {
+    const ext = quizExt();
+    if (!ext) throw new HttpError(503, "Extension quiz absente du bot");
+    return ext;
+  };
+  const quizTry = (fn) => {
+    try {
+      return fn();
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+  };
+  route("GET", "/api/guilds/:id/quiz", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = quizExt();
+    return ext ? quizPayload(g, ext) : { available: false };
+  });
+  route("POST", "/api/guilds/:id/quiz/questions", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = needQuiz();
+    quizTry(() => (body.remove ? ext.remove(g.id, body.remove) : ext.add(g.id, { q: body.question, answers: body.answers, wrong: body.wrong || [] })));
+    return quizPayload(g, ext);
+  }, { describe: ({ body }) => (body.remove ? `Question de quiz n°${body.remove} retirée` : `Question de quiz ajoutée : ${String(body.question || "").slice(0, 60)}`) });
+  route("POST", "/api/guilds/:id/quiz/lancer", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = needQuiz();
+    const channel = g.channels.cache.get(snowflake(body.channelId, "Salon"));
+    if (!channel) throw bad("Salon introuvable");
+    const host = await dropHost(g);
+    quizTry(() => ext.start(channel, host, { count: Number(body.count) || 5, time: Number(body.time) || 30 }));
+    return quizPayload(g, ext);
+  }, { describe: ({ body, guild }) => `Quiz lancé dans #${guild?.channels.cache.get(body.channelId)?.name ?? body.channelId}` });
+  route("POST", "/api/guilds/:id/quiz/arreter", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = needQuiz();
+    quizTry(() => ext.stop(snowflake(body.channelId, "Salon")));
+    return quizPayload(g, ext);
+  }, { describe: () => "Quiz arrêté" });
+  route("POST", "/api/guilds/:id/quiz/scores/reset", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = needQuiz();
+    ext.resetScores(g.id);
+    return quizPayload(g, ext);
+  }, { describe: () => "Classement du quiz remis à zéro" });
+
   /* ---------- Règlement & hiérarchie ---------- */
   const extFor = (command) => (extensions || []).find((e) => e.handles?.(command));
   const KINDS = { reglement: "reglementdefinir", hierarchie: "hierarchiedefinir" };

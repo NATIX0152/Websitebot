@@ -141,6 +141,29 @@ Tu choisis un nombre secret, les membres écrivent des nombres dans le salon. Le
   - les **20 dernières parties** : gagnant, nombre, temps, essais, lien vers le message gagnant et vers le **ticket** (ouvert ou fermé).
 - Il faut la permission **Gérer le serveur**.
 
+## Quiz
+
+Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne le point.
+- **`/quiz lancer [questions:5] [temps:30] [salon]`** (permission Gérer le serveur) et **`/quiz arreter`**.
+- Il y a deux types de questions :
+  - **Réponse libre** : on écrit la réponse dans le salon. Les majuscules, les accents, « le / la / un… » et les petites fautes sont acceptés, mais un nombre doit être exact. Un indice (les premières lettres) apparaît à mi-temps.
+  - **QCM** : quatre boutons, un seul essai par personne.
+- **`/quiz ajouter question reponse [faux1 faux2 faux3]`**. Sans « faux », c'est une réponse libre. On peut accepter plusieurs réponses : `Paris | Paname`.
+- **`/quiz retirer id`** et **`/quiz liste`** (les réponses y sont cachées en spoiler).
+- **`/quiz classement`** est ouvert à tout le monde.
+- Le serveur commence avec 30 questions de culture générale, qu'on peut retirer.
+- Pendant une partie, l'anti-spam ignore le salon.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **🧠 Quiz**, pour lancer, arrêter, ajouter, chercher et retirer des questions, voir le classement et le remettre à zéro.
+
+## Le bot répond quand on lui parle
+
+Quand on **mentionne le bot** (@uhq bot), qu'on écrit **« uhq bot »** dans un message ou qu'on **répond à un de ses messages**, il répond.
+- **Avec l'IA** si la variable `OPENAI_API_KEY` est remplie sur Render (Environment → Add Environment Variable). Il répond en français, court, et se souvient des 8 derniers échanges du salon (en mémoire seulement).
+- **Sans clé**, il répond un simple « Salut 👋, tape /aide ».
+- Limites : une question toutes les 5 secondes et 30 par heure par membre. Il ne mentionne jamais @everyone ni @here. Il ne répond pas pendant un bingo ou un quiz.
+- `OPENAI_MODEL` change le modèle (gpt-4o-mini par défaut). `IA_DESACTIVEE=1` coupe la fonction.
+- **Ne mets jamais la clé dans le code** ni dans un message : uniquement dans les variables d'environnement de Render.
+
 ## Mettre le bot en ligne ou hors ligne
 
 Sur le tableau de bord, le bouton **⏸️ Mettre hors ligne** déconnecte le bot de Discord : il apparaît hors ligne et ne répond plus aux commandes. Le site, lui, reste accessible. Le bouton **▶️ Mettre en ligne** le reconnecte.
@@ -334,7 +357,7 @@ panel/sauvegarde-discord.js  envoi et récupération des sauvegardes dans le sal
 panel/restaurer-depuis-discord.js  récupère la dernière sauvegarde au démarrage (disque effacé)
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping, /bingo), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping, /bingo, /quiz, réponses aux mentions), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

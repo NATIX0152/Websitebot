@@ -1391,6 +1391,88 @@ function fmtDuration(ms) {
 }
 const ACTION_LABEL = { mute: "🔇 mute", kick: "👢 expulsion", ban: "🔨 bannissement" };
 
+/** Carte « Quiz » : lancer, parties en cours, questions (ajout / retrait), classement. */
+function quizCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const load = () => api(`/api/guilds/${g.id}/quiz`).then(render).catch(() => card.remove());
+  let filter = "";
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const channel = channelSelect(g.channels, null, "— Salon du quiz —");
+    const count = h("input", { type: "number", min: 1, max: 30, value: "5" });
+    const time = h("input", { type: "number", min: 10, max: 120, value: "30" });
+    const launch = h("button", { class: "btn primary" }, "🧠 Lancer le quiz");
+    launch.addEventListener("click", async () => {
+      if (!channel.value) return toast("Choisis un salon", false);
+      const r = await act(launch, () => api(`/api/guilds/${g.id}/quiz/lancer`, { channelId: channel.value, count: Number(count.value), time: Number(time.value) }), "🧠 Quiz lancé !").catch(() => null);
+      if (r) render(r);
+    });
+    // Ajout d'une question
+    const q = h("input", { maxlength: 300, placeholder: "Ex. Quelle est la capitale de l'Italie ?" });
+    const ans = h("input", { maxlength: 300, placeholder: "Ex. Rome (plusieurs : Rome | Roma)" });
+    const wrong = [1, 2, 3].map((i) => h("input", { maxlength: 80, placeholder: `Mauvaise réponse ${i}` }));
+    const add = h("button", { class: "btn" }, "➕ Ajouter la question");
+    add.addEventListener("click", async () => {
+      const r = await act(add, () => api(`/api/guilds/${g.id}/quiz/questions`, { question: q.value, answers: ans.value, wrong: wrong.map((w) => w.value.trim()).filter(Boolean) }), "Question ajoutée").catch(() => null);
+      if (r) render(r);
+    });
+    const search = h("input", { type: "search", placeholder: "Chercher une question…", value: filter });
+    const list = h("div", { class: "rows quiz-list" });
+    const fill = () => {
+      const f = search.value.trim().toLowerCase();
+      filter = search.value;
+      const qs = d.questions.filter((x) => !f || x.q.toLowerCase().includes(f) || x.a.join(" ").toLowerCase().includes(f));
+      list.replaceChildren(...(qs.length ? qs.slice().reverse().map((x) => h("div", { class: "row-item" },
+        h("div", { class: "num" }, String(x.id)),
+        h("div", { class: "grow" }, h("div", { class: "bold" }, x.q),
+          h("div", { class: "muted small" }, `✅ ${x.a.join(" / ")}`, x.wrong ? ` · ❌ ${x.wrong.join(" / ")}` : "", ` · ${x.wrong ? "QCM (boutons)" : "réponse libre"}`)),
+        h("button", { class: "btn small danger", onclick: async (e) => {
+          if (!confirm(`Retirer la question n°${x.id} ?`)) return;
+          const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/quiz/questions`, { remove: x.id }), "Question retirée").catch(() => null);
+          if (r) render(r);
+        } }, "Retirer"))) : [h("p", { class: "muted m0" }, "Aucune question.")]));
+    };
+    search.addEventListener("input", fill);
+    fill();
+    const medals = ["🥇", "🥈", "🥉"];
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, `🧠 Quiz${d.games.length ? ` en cours (${d.games.length})` : ""}`),
+        d.leaderboard.length ? h("button", { class: "btn small ghost", onclick: async (e) => {
+          if (!confirm("Remettre le classement du quiz à zéro ?")) return;
+          const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/quiz/scores/reset`, {}), "Classement remis à zéro").catch(() => null);
+          if (r) render(r);
+        } }, "Remettre le classement à zéro") : null),
+      h("p", { class: "muted" }, "Le bot pose les questions une par une. Réponse libre : le premier qui écrit la bonne réponse gagne le point (accents et petites fautes tolérés, indice à mi-temps). QCM : boutons, un essai par personne. Sur Discord : /quiz lancer, /quiz ajouter, /quiz classement…"),
+      d.games.length ? h("div", { class: "rows mb12" }, d.games.map((x) => h("div", { class: "row-item" },
+        h("div", { class: "num" }, "🧠"),
+        h("div", { class: "grow" }, h("div", { class: "bold" }, `#${x.channel ?? x.channelId} · question ${Math.min(x.index + 1, x.total)}/${x.total}`),
+          h("div", { class: "muted small" }, `${x.question ?? "Préparation…"} · ${x.time} s par question · lancé par ${x.host}`)),
+        h("button", { class: "btn small danger", onclick: async (e) => {
+          const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/quiz/arreter`, { channelId: x.channelId }), "Quiz arrêté").catch(() => null);
+          if (r) render(r);
+        } }, "Arrêter")))) : null,
+      h("div", { class: "grid three" }, field("Salon", channel), field("Questions", count), field("Secondes par question", time)),
+      h("div", { class: "mt8" }, launch),
+      d.leaderboard.length ? h("div", {}, h("h3", { class: "mt14" }, "🏆 Classement"),
+        h("div", { class: "rows" }, d.leaderboard.map((s, i) => h("div", { class: "row-item" },
+          h("div", { class: "num" }, medals[i] ?? String(i + 1)), avatar(s.user.avatar, "avatar sm"),
+          h("div", { class: "grow bold" }, s.user.name),
+          h("div", { class: "muted small nowrap" }, `${plural(s.points, "point")} · ${plural(s.games, "partie")}`))))) : null,
+      h("h3", { class: "mt14" }, `❓ Questions (${d.questions.length})`),
+      field("Question", q), field("Bonne réponse", ans),
+      h("div", { class: "help mb8" }, "Remplis des mauvaises réponses pour un QCM avec boutons. Laisse-les vides pour une réponse libre à écrire dans le salon."),
+      h("div", { class: "grid three" }, wrong.map((w) => w)),
+      h("div", { class: "mt8 mb12" }, add),
+      search, list].filter(Boolean));
+  };
+  load();
+  const timer = setInterval(() => {
+    if (!card.isConnected) return clearInterval(timer);
+    if (!card.contains(document.activeElement)) load();
+  }, 1e4);
+  return card;
+}
+
 /** Fenêtre « Lancer un bingo » : salon, intervalle, nombre secret (ou au hasard), lot, options. */
 function bingoDialog(g, onDone) {
   const channel = channelSelect(g.channels, null, "— Choisir un salon —");
@@ -1440,7 +1522,7 @@ function bingoCard(g) {
   const load = () => api(`/api/guilds/${g.id}/bingo`).then(render).catch(() => card.remove());
   const render = (d) => {
     if (!d.available) return card.remove();
-    card.replaceChildren(
+    card.replaceChildren(...[
       h("div", { class: "card-head" }, h("h2", {}, `🎱 Bingo${d.games.length ? ` en cours (${d.games.length})` : ""}`),
         h("button", { class: "btn small primary", onclick: () => bingoDialog(g, render) }, "➕ Lancer un bingo")),
       h("p", { class: "muted" }, "Le premier qui écrit le bon nombre dans le salon gagne. Un ticket s'ouvre alors avec lui et l'organisateur. Pendant la partie, l'anti-spam ignore le salon. Sur Discord : /bingo lancer, /bingo arreter, /bingo voir."),
@@ -1472,7 +1554,7 @@ function bingoCard(g) {
                  [x.elapsedMs != null ? `en ${duration(x.elapsedMs)}` : null, plural(x.guesses, "essai"), `entre ${fr(x.min)} et ${fr(x.max)}`, x.channel ? `#${x.channel}` : null, `lancé par ${x.host}`, fmtDate(x.endedAt, true)].filter(Boolean).join(" · "),
                  x.url ? [" · ", h("a", { href: x.url, target: "_blank", rel: "noopener" }, "message gagnant")] : null)),
              x.ticket ? h("a", { class: `pill ${x.ticket.open ? "ok" : ""} nowrap`, href: x.ticket.url, target: "_blank", rel: "noopener", title: x.ticket.open ? "Ticket ouvert" : "Ticket fermé" }, x.ticket.open ? `🎫 ${x.ticket.name}` : "🎫 fermé") : null))))
-        : null);
+        : null].filter(Boolean));
   };
   load();
   const timer = setInterval(() => (card.isConnected ? load() : clearInterval(timer)), 15e3);
@@ -2040,7 +2122,7 @@ function tabCommunity(g) {
           : h("p", { class: "muted m0" }, "Personne pour l'instant."));
     };
     api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;
