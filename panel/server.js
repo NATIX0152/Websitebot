@@ -661,6 +661,7 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
         winner: d.winnerId ? names[d.winnerId] ?? d.winnerId : null,
         host: names[d.hostId] ?? d.hostId,
         channel: g.channels.cache.get(d.channelId)?.name ?? null,
+        rain: d.rainCount || 0,
         url: `https://discord.com/channels/${g.id}/${d.channelId}/${d.messageId}`,
       })),
     };

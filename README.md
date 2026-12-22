@@ -109,6 +109,15 @@ Un drop, c'est un lot que **le premier qui clique** gagne. **Une seule personne*
 - Il faut la permission **Gérer le serveur** pour lancer un drop, et celui qui le lance ne peut pas le gagner.
 - Aussi possible avec **`/drop lot:…`**, ou depuis le site : onglet 🎉 Giveaways & tickets → **Lancer un drop** (avec la liste des derniers drops et de leurs gagnants).
 
+### Pluie de drops
+
+Le même lot tombe dans **tous les salons** en même temps. Le premier qui clique, dans n'importe quel salon, gagne. Tous les autres messages passent aussitôt en « Drop récupéré » avec le nom du gagnant et le salon où il a cliqué. Il n'y a toujours qu'**un seul gagnant**.
+- Sur Discord : **`.pluiedrop <lot>`**, par exemple `.pluiedrop Nitro 1 mois`.
+- Ou **`/pluiedrop lot:…`**, avec deux options : `categorie` pour ne viser que les salons d'une catégorie, et `prives:oui` pour inclure aussi les salons privés.
+- Sur le site : onglet 🎉 Giveaways & tickets → **🌧️ Pluie de drops**.
+- Le drop va dans les salons textuels que tout le monde voit (ou que le rôle de la majorité des membres voit, sur un serveur avec vérification) et où le bot peut écrire. Au maximum 50 salons. Les salons de logs et le salon de sauvegarde sont ignorés.
+- Il faut la permission **Gérer le serveur**.
+
 ## Mettre le bot en ligne ou hors ligne
 
 Sur le tableau de bord, le bouton **⏸️ Mettre hors ligne** déconnecte le bot de Discord : il apparaît hors ligne et ne répond plus aux commandes. Le site, lui, reste accessible. Le bouton **▶️ Mettre en ligne** le reconnecte.
