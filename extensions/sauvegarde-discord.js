@@ -105,6 +105,21 @@ module.exports = function sauvegardeDiscord({ client, discord, dataDir, logger }
           return { skipped: true, why: "rien n'a changé depuis la dernière sauvegarde" };
         }
         const ch = channelInfo || (await ensureChannel());
+        // Protection : jamais une sauvegarde automatique bien plus petite que la dernière du salon
+        // (données perdues au démarrage) — sinon elle remplacerait la bonne. « /sauvegarde maintenant » force.
+        if (!force) {
+          const latest = (await lib.listBackups(getToken(), ch.id, client.user?.id || null, 10).catch(() => []))[0];
+          if (lib.looksTruncated(backup, latest)) {
+            const why = `données bien plus petites que la dernière sauvegarde (${(backup.size / 1024).toFixed(0)} Ko contre ${(latest.bytes / 1024).toFixed(0)} Ko) : envoi bloqué pour ne pas l'écraser`;
+            if (!state().lastError?.startsWith("données bien plus petites")) {
+              console.error("⚠️  Sauvegarde Discord :", why);
+              const guild = client.guilds.cache.get(ch.guildId);
+              if (guild) logger.log(guild, { category: "securite", level: "warn", title: "Sauvegarde automatique bloquée", description: `Les données du bot sont bien plus petites que la dernière sauvegarde de <#${ch.id}>, je ne l'écrase pas.\nSi c'est normal : **/sauvegarde maintenant**. Sinon : **/sauvegarde restaurer**.` });
+            }
+            lib.writeState(dataDir, { lastError: why, lastErrorAt: new Date().toISOString(), lastCheckAt: new Date().toISOString() });
+            return { skipped: true, why };
+          }
+        }
         let sent;
         try {
           sent = await lib.upload(getToken(), ch.id, backup, { instance, reason });
@@ -205,7 +220,7 @@ module.exports = function sauvegardeDiscord({ client, discord, dataDir, logger }
   globalThis.__avantArretBot = async () => {
     if (disabledByEnv || !settings.enabled || !ready || restarting) return;
     say("dernière sauvegarde avant l'arrêt…");
-    await Promise.race([backupNow("arret").then((r) => say(r.skipped ? "rien de nouveau." : "envoyée.")), new Promise((r) => setTimeout(r, STOP_TIMEOUT_MS))]).catch(() => {});
+    await Promise.race([backupNow("arret").then((r) => say(r.skipped ? `pas envoyée (${r.why}).` : "envoyée.")), new Promise((r) => setTimeout(r, STOP_TIMEOUT_MS))]).catch(() => {});
   };
 
   // Mise à jour sur Render : le nouvel exemplaire démarre avant que l'ancien s'arrête.

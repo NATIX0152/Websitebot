@@ -260,6 +260,12 @@ Depuis la page **💬 Messages privés**, tu parles aux membres **en message pri
 - Le membre doit accepter les MP des membres de votre serveur commun, sinon le site affiche « Ce membre n'accepte pas les messages privés du bot ».
 - Rien à activer sur le portail développeur Discord : recevoir les MP n'a pas besoin d'intent privilégié.
 
+### Protection contre les remises à zéro
+- Si les données du bot deviennent **bien plus petites** que la dernière sauvegarde (moins de la moitié), par exemple parce que la récupération a échoué au démarrage, la sauvegarde automatique **est bloquée**, pour ne pas écraser la bonne. Un message « Sauvegarde automatique bloquée » apparaît dans les logs.
+  - Si c'est voulu (tu as remis des données à zéro) : **/sauvegarde maintenant** force l'envoi.
+  - Sinon : **/sauvegarde restaurer** remet la bonne sauvegarde.
+- Au démarrage, le bot prend la sauvegarde la plus récente, **sauf** si elle est bien plus petite que les autres : il prend alors la dernière sauvegarde complète.
+
 ## Mute temporaire (/tempmute)
 
 `/tempmute membre:@x duree:3j raison:…` rend un membre muet pour une durée. Exemples de durée : `30m`, `2h`, `1h30`, `3j`, `2sem`, `1mois`, `1an` (1 an au maximum).

@@ -182,6 +182,19 @@ function writeState(dataDir, patch) {
  * (nouveau serveur Render) ou plus anciennes que celle-ci (un autre exemplaire du bot a avancé).
  * La sauvegarde est déposée dans data/.restore/ : elle s'applique avant le chargement des modules.
  */
+/**
+ * La sauvegarde à récupérer : la plus récente, sauf si elle est beaucoup plus petite que les
+ * autres (données perdues puis envoyées par erreur) : on prend alors la plus récente « complète ».
+ */
+function pickBest(list) {
+  const sized = list.filter((b) => b.bytes);
+  if (!sized.length) return list[0];
+  const biggest = Math.max(...sized.map((b) => b.bytes));
+  return list.find((b) => !b.bytes || b.bytes >= biggest * 0.5) || list[0];
+}
+/** Une sauvegarde est-elle suspecte (bien plus petite que la dernière du salon) ? */
+const looksTruncated = (backup, latest) => !!latest?.bytes && backup.size < latest.bytes * 0.5 && Object.keys(backup.files).length <= (latest.files ?? Infinity);
+
 async function syncAtStart({ token, dataDir, localHasData }) {
   const { stageRestore } = require("./backup.js");
   const state = readState(dataDir);
@@ -191,7 +204,7 @@ async function syncAtStart({ token, dataDir, localHasData }) {
   writeState(dataDir, { channelId: channel.id, guildId: channel.guild_id || state.guildId || null });
   const list = await listBackups(token, channel.id, me.id);
   if (!list.length) return { result: "none", channel };
-  const latest = list[0];
+  const latest = pickBest(list);
   const known = Date.parse(state.lastAt || "") || 0;
   const newer = Date.parse(latest.createdAt) > known;
   // Données présentes sur cette machine sans trace de sauvegarde : on n'écrase rien
@@ -204,6 +217,8 @@ async function syncAtStart({ token, dataDir, localHasData }) {
 
 module.exports = {
   syncAtStart,
+  pickBest,
+  looksTruncated,
   MARK,
   CHANNEL_NAME,
   STATE_FILE,
