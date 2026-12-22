@@ -1391,6 +1391,49 @@ function fmtDuration(ms) {
 }
 const ACTION_LABEL = { mute: "🔇 mute", kick: "👢 expulsion", ban: "🔨 bannissement" };
 
+/** Fenêtre « Lancer un bingo » : salon, intervalle, nombre secret (ou au hasard), lot, options. */
+function bingoDialog(g, onDone) {
+  const channel = channelSelect(g.channels, null, "— Choisir un salon —");
+  const min = h("input", { type: "number", min: 0, max: 999999999, value: "1" });
+  const max = h("input", { type: "number", min: 1, max: 999999999, value: "100" });
+  const number = h("input", { type: "number", min: 0, max: 999999999, placeholder: "Ton nombre secret" });
+  const random = h("button", { class: "btn small", type: "button" }, "🎲 Au hasard");
+  random.addEventListener("click", () => {
+    const a = Number(min.value || 1), b = Number(max.value || 100);
+    if (!(b > a)) return toast("Le maximum doit être plus grand que le minimum", false);
+    number.value = String(a + Math.floor(Math.random() * (b - a + 1)));
+    number.type = "password"; // pas lisible par quelqu'un qui regarde l'écran
+    show.textContent = "👁️";
+  });
+  const show = h("button", { class: "btn small ghost", type: "button", title: "Afficher / cacher" }, "🙈");
+  show.addEventListener("click", () => { number.type = number.type === "password" ? "number" : "password"; show.textContent = number.type === "password" ? "👁️" : "🙈"; });
+  const prize = h("input", { maxlength: 200, placeholder: "Ex. Nitro 1 mois (facultatif)" });
+  const hints = h("input", { type: "checkbox" });
+  const slow = h("select", {}, [[0, "Pas de limite"], [2, "1 essai toutes les 2 s"], [5, "1 essai toutes les 5 s"], [10, "1 essai toutes les 10 s"], [30, "1 essai toutes les 30 s"], [60, "1 essai par minute"]].map(([v, l]) => h("option", { value: String(v) }, l)));
+  const go = h("button", { class: "btn primary" }, "🎱 Lancer le bingo");
+  const m = openModal("🎱 Lancer un bingo", h("div", {},
+    h("p", { class: "muted" }, "Les membres écrivent des nombres dans le salon. Le premier qui écrit le bon nombre gagne, et un ticket s'ouvre avec lui et toi."),
+    field("Salon", channel),
+    h("div", { class: "grid two" }, field("Minimum", min), field("Maximum", max)),
+    field("Nombre secret", h("div", { class: "row-inline" }, number, show, random), "Personne d'autre ne le voit. Tes propres messages ne comptent pas."),
+    field("Lot", prize),
+    h("div", { class: "grid two" },
+      field("Mode lent", slow),
+      h("label", { class: "check mt12" }, sw(hints), h("span", {}, "Indices ⬆️ / ⬇️ sur les mauvais nombres"))),
+    h("div", { class: "mt12" }, go)));
+  go.addEventListener("click", async () => {
+    if (!channel.value) return toast("Choisis un salon", false);
+    if (number.value === "") return toast("Indique le nombre secret (ou clique « Au hasard »)", false);
+    const r = await act(go, () => api(`/api/guilds/${g.id}/bingo/lancer`, {
+      channelId: channel.value, number: Number(number.value), min: Number(min.value), max: Number(max.value),
+      prize: prize.value.trim() || null, hints: hints.checked, slowmode: Number(slow.value),
+    }), "🎱 Bingo lancé !").catch(() => null);
+    if (!r) return;
+    m.close();
+    onDone?.(r);
+  });
+}
+
 /** Carte « Bingo » (onglet Giveaways & tickets) : parties en cours, lancer, arrêter. */
 function bingoCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
@@ -1399,7 +1442,7 @@ function bingoCard(g) {
     if (!d.available) return card.remove();
     card.replaceChildren(
       h("div", { class: "card-head" }, h("h2", {}, `🎱 Bingo${d.games.length ? ` en cours (${d.games.length})` : ""}`),
-        h("button", { class: "btn small primary", onclick: () => commandDialog(g, { name: "bingo", sub: "lancer", title: "Lancer un bingo", desc: "Choisis le nombre secret et l'intervalle. Les membres écrivent des nombres dans le salon : le premier qui écrit le bon gagne, et un ticket s'ouvre avec lui et toi. Choisis le salon dans l'option « salon » (sinon celui du bas).", confirmLabel: "🎱 Lancer le bingo", onDone: load }) }, "➕ Lancer un bingo")),
+        h("button", { class: "btn small primary", onclick: () => bingoDialog(g, render) }, "➕ Lancer un bingo")),
       h("p", { class: "muted" }, "Le premier qui écrit le bon nombre dans le salon gagne. Un ticket s'ouvre alors avec lui et l'organisateur. Pendant la partie, l'anti-spam ignore le salon. Sur Discord : /bingo lancer, /bingo arreter, /bingo voir."),
       d.games.length
         ? h("div", { class: "rows" }, d.games.map((x) => {
@@ -1418,7 +1461,18 @@ function bingoCard(g) {
                 if (r) render(r);
               } }, "Arrêter"));
           }))
-        : h("p", { class: "muted m0" }, "Aucun bingo en cours."));
+        : h("p", { class: "muted m0" }, "Aucun bingo en cours."),
+      d.history?.length
+        ? h("div", {}, h("h3", { class: "mt14" }, `Dernières parties (${d.history.length})`),
+           h("div", { class: "rows" }, d.history.map((x) => h("div", { class: "row-item" },
+             x.winner ? avatar(x.winner.avatar, "avatar sm") : h("div", { class: "num" }, "🛑"),
+             h("div", { class: "grow" },
+               h("div", { class: "bold" }, x.winner ? `🏆 ${x.winner.name} a trouvé ${fr(x.number)}` : `Arrêté · le nombre était ${fr(x.number)}`, x.prize ? ` · ${x.prize}` : ""),
+               h("div", { class: "muted small" },
+                 [x.elapsedMs != null ? `en ${duration(x.elapsedMs)}` : null, plural(x.guesses, "essai"), `entre ${fr(x.min)} et ${fr(x.max)}`, x.channel ? `#${x.channel}` : null, `lancé par ${x.host}`, fmtDate(x.endedAt, true)].filter(Boolean).join(" · "),
+                 x.url ? [" · ", h("a", { href: x.url, target: "_blank", rel: "noopener" }, "message gagnant")] : null)),
+             x.ticket ? h("a", { class: `pill ${x.ticket.open ? "ok" : ""} nowrap`, href: x.ticket.url, target: "_blank", rel: "noopener", title: x.ticket.open ? "Ticket ouvert" : "Ticket fermé" }, x.ticket.open ? `🎫 ${x.ticket.name}` : "🎫 fermé") : null))))
+        : null);
   };
   load();
   const timer = setInterval(() => (card.isConnected ? load() : clearInterval(timer)), 15e3);

@@ -11,6 +11,7 @@
  *
  * Données : data/bingo.json → { channelId: { guildId, number, min, max, prize, hostId, startedAt,
  *                                            messageId, guesses, hints, slowmode, previousSlowmode } }
+ *           data/bingo-historique.json → [ parties terminées, les plus récentes d'abord (100 max) ]
  */
 const fs = require("fs");
 const path = require("path");
@@ -29,6 +30,21 @@ module.exports = function bingo({ client, discord, dataDir, logger, tickets }) {
   } catch {
     games = {};
   }
+  const HISTORY_FILE = path.join(dataDir, "bingo-historique.json");
+  let history = [];
+  try {
+    history = JSON.parse(fs.readFileSync(HISTORY_FILE, "utf8"));
+  } catch {
+    history = [];
+  }
+  /** Garde la trace d'une partie terminée (gagnée ou arrêtée). */
+  function remember(g, extra) {
+    history.unshift({ ...g, endedAt: Date.now(), ...extra });
+    history = history.slice(0, 100);
+    fs.mkdirSync(path.dirname(HISTORY_FILE), { recursive: true });
+    fs.writeFileSync(HISTORY_FILE, JSON.stringify(history, null, 2));
+  }
+
   // Salons en partie : lus par l'anti-spam du bot (voir outils/ajouter-panel.js)
   const active = new Set(Object.keys(games));
   globalThis.__bingoSalons = active;
@@ -133,6 +149,7 @@ module.exports = function bingo({ client, discord, dataDir, logger, tickets }) {
     delete games[channelId];
     active.delete(channelId);
     saveNow();
+    remember(g, { result: "arrete", stoppedBy: by?.id ?? null });
     const channel = client.channels.cache.get(channelId);
     await restoreSlowmode(channel, g);
     await editStart(
@@ -194,6 +211,7 @@ module.exports = function bingo({ client, discord, dataDir, logger, tickets }) {
     } catch (err) {
       console.error("Bingo : ticket impossible :", err.message);
     }
+    remember(g, { result: "gagne", winnerId: message.author.id, winningMessageId: message.id, elapsedMs: elapsed, ticketId: ticket?.id ?? null });
     await channel
       .send({
         content:
@@ -291,6 +309,7 @@ module.exports = function bingo({ client, discord, dataDir, logger, tickets }) {
     flush: () => saveTimer && saveNow(),
     bingo: {
       list: listOf,
+      history: (guildId, limit = 20) => history.filter((x) => x.guildId === guildId).slice(0, limit),
       start,
       stop,
     },

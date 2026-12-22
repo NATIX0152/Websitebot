@@ -720,11 +720,56 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
       host: (await userInfo(x.hostId)).name,
       url: x.messageId ? `https://discord.com/channels/${g.id}/${x.channelId}/${x.messageId}` : null,
     })));
+  const bingoHistory = async (g, ext) =>
+    Promise.all(ext.history(g.id, 20).map(async (x) => ({
+      result: x.result,
+      channel: g.channels.cache.get(x.channelId)?.name ?? null,
+      number: x.number,
+      min: x.min,
+      max: x.max,
+      prize: x.prize,
+      guesses: x.guesses,
+      startedAt: x.startedAt,
+      endedAt: x.endedAt,
+      elapsedMs: x.elapsedMs ?? null,
+      host: (await userInfo(x.hostId)).name,
+      winner: x.winnerId ? await userInfo(x.winnerId) : null,
+      ticket: x.ticketId ? { name: g.channels.cache.get(x.ticketId)?.name ?? null, open: g.channels.cache.has(x.ticketId), url: `https://discord.com/channels/${g.id}/${x.ticketId}` } : null,
+      url: x.winningMessageId ? `https://discord.com/channels/${g.id}/${x.channelId}/${x.winningMessageId}` : null,
+    })));
+  const bingoPayload = async (g, ext) => ({ available: true, games: await bingoList(g, ext), history: await bingoHistory(g, ext) });
   route("GET", "/api/guilds/:id/bingo", async ({ params }) => {
     const g = getGuild(params.id);
     const ext = bingoExt();
-    return ext ? { available: true, games: await bingoList(g, ext) } : { available: false };
+    return ext ? bingoPayload(g, ext) : { available: false };
   });
+  route("POST", "/api/guilds/:id/bingo/lancer", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = bingoExt();
+    if (!ext) throw new HttpError(503, "Extension bingo absente du bot");
+    const channel = g.channels.cache.get(snowflake(body.channelId, "Salon"));
+    if (!channel) throw bad("Salon introuvable");
+    const int = (v, name, def) => {
+      if (v === undefined || v === null || v === "") return def;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > 999999999) throw bad(`${name} invalide`);
+      return n;
+    };
+    try {
+      await ext.start(channel, await dropHost(g), {
+        number: int(body.number, "Nombre secret"),
+        min: int(body.min, "Minimum", 1),
+        max: int(body.max, "Maximum", 100),
+        prize: body.prize ? String(body.prize).slice(0, 200) : null,
+        hints: !!body.hints,
+        slowmode: int(body.slowmode, "Mode lent", 0),
+      });
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+    return bingoPayload(g, ext);
+  }, { describe: ({ body, guild }) => `Bingo lancé dans #${guild?.channels.cache.get(body.channelId)?.name ?? body.channelId}` });
   route("POST", "/api/guilds/:id/bingo", async ({ params, body }) => {
     const g = getGuild(params.id);
     const ext = bingoExt();
@@ -734,7 +779,7 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     } catch (err) {
       throw bad(err.message);
     }
-    return { available: true, games: await bingoList(g, ext) };
+    return bingoPayload(g, ext);
   }, { describe: ({ body, guild }) => `Bingo arrêté dans #${guild?.channels.cache.get(body.stop)?.name ?? body.stop}` });
 
   /* ---------- Règlement & hiérarchie ---------- */

@@ -135,7 +135,10 @@ Tu choisis un nombre secret, les membres écrivent des nombres dans le salon. Le
   - il ouvre un **ticket** avec le gagnant et toi (et le rôle staff des tickets s'il y en a un). C'est un ticket normal : bouton Fermer, logs, demande d'avis à la fermeture.
 - **`/bingo arreter`** arrête la partie et révèle le nombre. **`/bingo voir`** montre les parties en cours avec leur nombre secret, à toi seul.
 - Une partie par salon. Elle continue après un redémarrage du bot. Pendant la partie, l'anti-spam ignore le salon.
-- Sur le site : onglet 🎉 Giveaways & tickets → carte **🎱 Bingo**, pour lancer une partie, voir le nombre secret et arrêter.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **🎱 Bingo** :
+  - **Lancer un bingo** ouvre une fenêtre : salon, minimum, maximum, nombre secret (bouton 🎲 **Au hasard**, nombre masqué), lot, mode lent, indices ;
+  - les parties en cours, avec le nombre secret caché derrière 👁️, et un bouton pour les arrêter ;
+  - les **20 dernières parties** : gagnant, nombre, temps, essais, lien vers le message gagnant et vers le **ticket** (ouvert ou fermé).
 - Il faut la permission **Gérer le serveur**.
 
 ## Mettre le bot en ligne ou hors ligne
