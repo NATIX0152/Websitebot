@@ -119,6 +119,25 @@ Le même lot tombe dans **tous les salons** en même temps. Le premier qui cliqu
 - Le drop va dans les salons textuels que tout le monde voit (ou que le rôle de la majorité des membres voit, sur un serveur avec vérification) et où le bot peut écrire. Au maximum 50 salons. Les salons de logs et le salon de sauvegarde sont ignorés.
 - Il faut la permission **Gérer le serveur**.
 
+## Bingo
+
+Tu choisis un nombre secret, les membres écrivent des nombres dans le salon. Le **premier** qui écrit le bon nombre gagne, et **un ticket s'ouvre** avec lui et toi.
+- **`/bingo lancer nombre:42`**, avec ces options facultatives :
+  - `min` et `max` : l'intervalle, de 1 à 100 par défaut ;
+  - `lot` : ce qu'on gagne ;
+  - `salon` : le salon de la partie ;
+  - `indices:oui` : le bot réagit ⬆️ ou ⬇️ aux mauvais nombres ;
+  - `lent:5` : un essai toutes les 5 secondes par membre (mode lent remis comme avant à la fin).
+- Le nombre secret n'est affiché qu'à toi, dans la réponse de la commande.
+- Seuls les messages qui sont juste un nombre de l'intervalle comptent. Tes propres messages ne comptent pas.
+- Quand quelqu'un trouve :
+  - le bot réagit 🎉 et annonce le gagnant avec son temps et le nombre d'essais ;
+  - il ouvre un **ticket** avec le gagnant et toi (et le rôle staff des tickets s'il y en a un). C'est un ticket normal : bouton Fermer, logs, demande d'avis à la fermeture.
+- **`/bingo arreter`** arrête la partie et révèle le nombre. **`/bingo voir`** montre les parties en cours avec leur nombre secret, à toi seul.
+- Une partie par salon. Elle continue après un redémarrage du bot. Pendant la partie, l'anti-spam ignore le salon.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **🎱 Bingo**, pour lancer une partie, voir le nombre secret et arrêter.
+- Il faut la permission **Gérer le serveur**.
+
 ## Mettre le bot en ligne ou hors ligne
 
 Sur le tableau de bord, le bouton **⏸️ Mettre hors ligne** déconnecte le bot de Discord : il apparaît hors ligne et ne répond plus aux commandes. Le site, lui, reste accessible. Le bouton **▶️ Mettre en ligne** le reconnecte.
@@ -312,7 +331,7 @@ panel/sauvegarde-discord.js  envoi et récupération des sauvegardes dans le sal
 panel/restaurer-depuis-discord.js  récupère la dernière sauvegarde au démarrage (disque effacé)
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping, /bingo), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

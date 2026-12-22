@@ -79564,6 +79564,44 @@ ${reason}`).setFooter({ text: "Le bouton « Fermer » ou /ticket fermer clôture
       });
       await interaction.editReply(`✅ Ton ticket est ouvert : ${channel}`);
     }
+    // Ouvre un ticket sans formulaire (bingo…) : le membre + d'autres personnes (ex. l'organisateur)
+    async function openTicketFor(guild, user, { reason, members = [], title, description } = {}) {
+      const cfg = configOf(guild.id);
+      const number = cfg.counter + 1;
+      setConfig(guild.id, { counter: number });
+      const category = cfg.categoryId && guild.channels.cache.get(cfg.categoryId);
+      const staffRole = cfg.staffRoleId && guild.roles.cache.get(cfg.staffRoleId);
+      const slug = user.username.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20) || "membre";
+      const allow = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks];
+      const extra = [...new Set(members)].filter((id) => id && id !== user.id && id !== guild.members.me.id);
+      const overwrites = [
+        { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+        { id: user.id, allow },
+        ...extra.map((id) => ({ id, allow })),
+        { id: guild.members.me.id, allow: [...allow, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages] }
+      ];
+      if (staffRole) overwrites.push({ id: staffRole.id, allow });
+      const channel = await guild.channels.create({
+        name: `ticket-${String(number).padStart(4, "0")}-${slug}`,
+        type: ChannelType.GuildText,
+        parent: category?.id,
+        topic: `Ticket de ${user.tag} (${user.id})`,
+        permissionOverwrites: overwrites,
+        reason: `Ticket ouvert pour ${user.tag}`
+      });
+      tickets2[channel.id] = { guildId: guild.id, ownerId: user.id, number, reason: reason || "", claimedBy: null, openedAt: Date.now(), members: extra };
+      save();
+      const embed = new EmbedBuilder().setColor(8150271).setTitle(title || `🎫 Ticket n°${number}`).setDescription(description || reason || "Ticket ouvert.").setFooter({ text: "Le bouton « Fermer » ou /ticket fermer clôture le ticket" }).setTimestamp();
+      const pings = [user.id, ...extra];
+      await channel.send({
+        content: pings.map((id) => `<@${id}>`).join(" "),
+        embeds: [embed],
+        components: [buildTicketRow(false)],
+        allowedMentions: { users: pings }
+      });
+      log2(guild, { category: "tickets", level: "ok", title: `Ticket n°${number} ouvert`, description: `${user} → ${channel}`, fields: reason ? [{ name: "Demande", value: reason.slice(0, 1024) }] : [], user });
+      return channel;
+    }
     async function fetchMessages(channel) {
       const all = [];
       let before;
@@ -79655,7 +79693,7 @@ ${reason}`).setFooter({ text: "Le bouton « Fermer » ou /ticket fermer clôture
         save();
       }
     }
-    module2.exports = { definitions: [definition], handles, handle, isButton, handleComponent, onChannelDelete };
+    module2.exports = { definitions: [definition], handles, handle, isButton, handleComponent, onChannelDelete, openTicketFor };
   }
 });
 
@@ -82042,6 +82080,7 @@ var require_antispam = __commonJS({
       if (!store.get(message.guild.id).antispam) return;
       if (message.member?.permissions.has(PermissionFlagsBits.ManageMessages)) return;
       if (store.isTrusted(message.guild, message.author.id)) return;
+      if (globalThis.__bingoSalons?.has(message.channelId)) return;
       const key = `${message.guild.id}:${message.author.id}`;
       const now = Date.now();
       const text = normalize(message.content || "") || (message.attachments.size ? `[fichier:${[...message.attachments.values()].map((a) => a.name).join(",")}]` : "");
@@ -82308,6 +82347,7 @@ var extensions = [];
         weeklyboard,
         logger: require_logger(),
         store: require_store(),
+        tickets: require_tickets(),
         dataDir: require_paths().DATA_DIR
       });
       extensions.push(ext);

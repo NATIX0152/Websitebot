@@ -704,6 +704,39 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     }
   }, { describe: ({ result }) => `Drop annulé : ${result?.prize ?? "?"}${result?.count > 1 ? ` (${result.count} salons)` : ""}` });
 
+  /* ---------- Bingo ---------- */
+  const bingoExt = () => (extensions || []).find((e) => e.bingo)?.bingo;
+  const bingoList = async (g, ext) =>
+    Promise.all(ext.list(g.id).map(async (x) => ({
+      channelId: x.channelId,
+      channel: g.channels.cache.get(x.channelId)?.name ?? null,
+      number: x.number,
+      min: x.min,
+      max: x.max,
+      prize: x.prize,
+      guesses: x.guesses,
+      hints: x.hints,
+      startedAt: x.startedAt,
+      host: (await userInfo(x.hostId)).name,
+      url: x.messageId ? `https://discord.com/channels/${g.id}/${x.channelId}/${x.messageId}` : null,
+    })));
+  route("GET", "/api/guilds/:id/bingo", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = bingoExt();
+    return ext ? { available: true, games: await bingoList(g, ext) } : { available: false };
+  });
+  route("POST", "/api/guilds/:id/bingo", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = bingoExt();
+    if (!ext) throw new HttpError(503, "Extension bingo absente du bot");
+    try {
+      await ext.stop(snowflake(body.stop, "Salon"), client.user);
+    } catch (err) {
+      throw bad(err.message);
+    }
+    return { available: true, games: await bingoList(g, ext) };
+  }, { describe: ({ body, guild }) => `Bingo arrêté dans #${guild?.channels.cache.get(body.stop)?.name ?? body.stop}` });
+
   /* ---------- Règlement & hiérarchie ---------- */
   const extFor = (command) => (extensions || []).find((e) => e.handles?.(command));
   const KINDS = { reglement: "reglementdefinir", hierarchie: "hierarchiedefinir" };

@@ -1391,6 +1391,40 @@ function fmtDuration(ms) {
 }
 const ACTION_LABEL = { mute: "🔇 mute", kick: "👢 expulsion", ban: "🔨 bannissement" };
 
+/** Carte « Bingo » (onglet Giveaways & tickets) : parties en cours, lancer, arrêter. */
+function bingoCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const load = () => api(`/api/guilds/${g.id}/bingo`).then(render).catch(() => card.remove());
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    card.replaceChildren(
+      h("div", { class: "card-head" }, h("h2", {}, `🎱 Bingo${d.games.length ? ` en cours (${d.games.length})` : ""}`),
+        h("button", { class: "btn small primary", onclick: () => commandDialog(g, { name: "bingo", sub: "lancer", title: "Lancer un bingo", desc: "Choisis le nombre secret et l'intervalle. Les membres écrivent des nombres dans le salon : le premier qui écrit le bon gagne, et un ticket s'ouvre avec lui et toi. Choisis le salon dans l'option « salon » (sinon celui du bas).", confirmLabel: "🎱 Lancer le bingo", onDone: load }) }, "➕ Lancer un bingo")),
+      h("p", { class: "muted" }, "Le premier qui écrit le bon nombre dans le salon gagne. Un ticket s'ouvre alors avec lui et l'organisateur. Pendant la partie, l'anti-spam ignore le salon. Sur Discord : /bingo lancer, /bingo arreter, /bingo voir."),
+      d.games.length
+        ? h("div", { class: "rows" }, d.games.map((x) => {
+            const secret = h("span", { class: "bold" }, "•••");
+            const reveal = h("button", { class: "btn small ghost", type: "button", onclick: () => { const shown = secret.textContent !== "•••"; secret.textContent = shown ? "•••" : fr(x.number); reveal.textContent = shown ? "👁️ Voir" : "🙈 Cacher"; } }, "👁️ Voir");
+            return h("div", { class: "row-item" },
+              h("div", { class: "num" }, "🎱"),
+              h("div", { class: "grow" },
+                h("div", { class: "bold" }, `#${x.channel ?? x.channelId}`, x.prize ? ` · ${x.prize}` : ""),
+                h("div", { class: "muted small" }, "Nombre secret : ", secret, ` · entre ${fr(x.min)} et ${fr(x.max)} · ${plural(x.guesses, "essai")} · lancé par ${x.host} le ${fmtDate(x.startedAt, true)}${x.hints ? " · indices ⬆️⬇️" : ""}`,
+                  x.url ? [" · ", h("a", { href: x.url, target: "_blank", rel: "noopener" }, "voir")] : null)),
+              reveal,
+              h("button", { class: "btn small danger", onclick: async (e) => {
+                if (!confirm(`Arrêter le bingo dans #${x.channel} ? Le nombre sera révélé.`)) return;
+                const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/bingo`, { stop: x.channelId }), "Bingo arrêté").catch(() => null);
+                if (r) render(r);
+              } }, "Arrêter"));
+          }))
+        : h("p", { class: "muted m0" }, "Aucun bingo en cours."));
+  };
+  load();
+  const timer = setInterval(() => (card.isConnected ? load() : clearInterval(timer)), 15e3);
+  return card;
+}
+
 /** Fenêtre « Pluie de drops » : le lot + les salons où il tombe (cochés par défaut : les salons publics). */
 async function rainDialog(g, onDone) {
   const d = await api(`/api/guilds/${g.id}/pluiedrop`).catch((e) => (toast(e.message, false), null));
@@ -1952,7 +1986,7 @@ function tabCommunity(g) {
           : h("p", { class: "muted m0" }, "Personne pour l'instant."));
     };
     api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;

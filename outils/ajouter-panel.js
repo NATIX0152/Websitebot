@@ -80,6 +80,23 @@ const GUARDS = [
     '    var PARIS_FMT = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });\n    function parisDate(ts = Date.now()) {\n      const p = Object.fromEntries(\n        PARIS_FMT.formatToParts(new Date(ts)).map((x) => [x.type, x.value])\n      );\n      return p;\n    }\n',
     "classement de la semaine → date",
   ],
+  // Bingo (extensions/bingo.js) : ouvrir un ticket pour le gagnant et l'organisateur
+  [
+    '    async function fetchMessages(channel) {\n      const all = [];',
+    JSON.parse('"    // Ouvre un ticket sans formulaire (bingo\\u2026) : le membre + d\'autres personnes (ex. l\'organisateur)\\n    async function openTicketFor(guild, user, { reason, members = [], title, description } = {}) {\\n      const cfg = configOf(guild.id);\\n      const number = cfg.counter + 1;\\n      setConfig(guild.id, { counter: number });\\n      const category = cfg.categoryId && guild.channels.cache.get(cfg.categoryId);\\n      const staffRole = cfg.staffRoleId && guild.roles.cache.get(cfg.staffRoleId);\\n      const slug = user.username.toLowerCase().replace(/[^a-z0-9]/g, \\"\\").slice(0, 20) || \\"membre\\";\\n      const allow = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks];\\n      const extra = [...new Set(members)].filter((id) => id && id !== user.id && id !== guild.members.me.id);\\n      const overwrites = [\\n        { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },\\n        { id: user.id, allow },\\n        ...extra.map((id) => ({ id, allow })),\\n        { id: guild.members.me.id, allow: [...allow, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages] }\\n      ];\\n      if (staffRole) overwrites.push({ id: staffRole.id, allow });\\n      const channel = await guild.channels.create({\\n        name: `ticket-${String(number).padStart(4, \\"0\\")}-${slug}`,\\n        type: ChannelType.GuildText,\\n        parent: category?.id,\\n        topic: `Ticket de ${user.tag} (${user.id})`,\\n        permissionOverwrites: overwrites,\\n        reason: `Ticket ouvert pour ${user.tag}`\\n      });\\n      tickets2[channel.id] = { guildId: guild.id, ownerId: user.id, number, reason: reason || \\"\\", claimedBy: null, openedAt: Date.now(), members: extra };\\n      save();\\n      const embed = new EmbedBuilder().setColor(8150271).setTitle(title || `\\ud83c\\udfab Ticket n\\u00b0${number}`).setDescription(description || reason || \\"Ticket ouvert.\\").setFooter({ text: \\"Le bouton \\u00ab Fermer \\u00bb ou /ticket fermer cl\\u00f4ture le ticket\\" }).setTimestamp();\\n      const pings = [user.id, ...extra];\\n      await channel.send({\\n        content: pings.map((id) => `<@${id}>`).join(\\" \\"),\\n        embeds: [embed],\\n        components: [buildTicketRow(false)],\\n        allowedMentions: { users: pings }\\n      });\\n      log2(guild, { category: \\"tickets\\", level: \\"ok\\", title: `Ticket n\\u00b0${number} ouvert`, description: `${user} \\u2192 ${channel}`, fields: reason ? [{ name: \\"Demande\\", value: reason.slice(0, 1024) }] : [], user });\\n      return channel;\\n    }\\n"') + '    async function fetchMessages(channel) {\n      const all = [];',
+    "tickets → ouverture sans formulaire",
+  ],
+  [
+    '    module2.exports = { definitions: [definition], handles, handle, isButton, handleComponent, onChannelDelete };',
+    '    module2.exports = { definitions: [definition], handles, handle, isButton, handleComponent, onChannelDelete, openTicketFor };',
+    "tickets → export",
+  ],
+  // Bingo : pendant une partie, les nombres envoyés vite ne sont pas du spam
+  [
+    '      if (store.isTrusted(message.guild, message.author.id)) return;\n      const key = `${message.guild.id}:${message.author.id}`;\n      const now = Date.now();\n      const text = normalize(message.content',
+    '      if (store.isTrusted(message.guild, message.author.id)) return;\n      if (globalThis.__bingoSalons?.has(message.channelId)) return;\n      const key = `${message.guild.id}:${message.author.id}`;\n      const now = Date.now();\n      const text = normalize(message.content',
+    "anti-spam → salons de bingo",
+  ],
 ];
 
 function replaceOnce(search, replacement, label) {
@@ -164,6 +181,7 @@ var extensions = [];
         weeklyboard,
         logger: require_logger(),
         store: require_store(),
+        tickets: require_tickets(),
         dataDir: require_paths().DATA_DIR
       });
       extensions.push(ext);
