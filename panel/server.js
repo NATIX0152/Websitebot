@@ -836,6 +836,31 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return quizPayload(g, ext);
   }, { describe: () => "Classement du quiz remis à zéro" });
 
+  /* ---------- Sommes-nous legit ? ---------- */
+  const legitExt = () => (extensions || []).find((e) => e.arewelegit)?.arewelegit;
+  const legitPayload = (g, ext) => ({
+    available: true,
+    polls: ext.list(g.id).map((x) => ({ ...x, channel: g.channels.cache.get(x.channelId)?.name ?? null, url: `https://discord.com/channels/${g.id}/${x.channelId}/${x.messageId}` })),
+  });
+  route("GET", "/api/guilds/:id/arewelegit", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = legitExt();
+    return ext ? legitPayload(g, ext) : { available: false };
+  });
+  route("POST", "/api/guilds/:id/arewelegit", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = legitExt();
+    if (!ext) throw new HttpError(503, "Extension arewelegit absente du bot");
+    const channel = g.channels.cache.get(snowflake(body.channelId, "Salon"));
+    if (!channel) throw bad("Salon introuvable");
+    try {
+      await ext.post(channel, body.text ? String(body.text).slice(0, 1000) : null);
+    } catch (err) {
+      throw bad(err.message);
+    }
+    return legitPayload(g, ext);
+  }, { describe: ({ body, guild }) => `« Sommes-nous legit ? » posté dans #${guild?.channels.cache.get(body.channelId)?.name ?? body.channelId}` });
+
   /* ---------- Règlement & hiérarchie ---------- */
   const extFor = (command) => (extensions || []).find((e) => e.handles?.(command));
   const KINDS = { reglement: "reglementdefinir", hierarchie: "hierarchiedefinir" };

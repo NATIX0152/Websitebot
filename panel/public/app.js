@@ -1391,6 +1391,41 @@ function fmtDuration(ms) {
 }
 const ACTION_LABEL = { mute: "🔇 mute", kick: "👢 expulsion", ban: "🔨 bannissement" };
 
+/** Carte « Sommes-nous legit ? » : poster le message de vote et voir les résultats. */
+function legitCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const load = () => api(`/api/guilds/${g.id}/arewelegit`).then(render).catch(() => card.remove());
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const channel = channelSelect(g.channels, null, "— Choisir un salon —");
+    const text = h("textarea", { rows: 2, maxlength: 1000, placeholder: "Tu as déjà acheté chez nous ou fait un échange avec nous ? Dis-nous si on est legit ! (texte par défaut)" });
+    const go = h("button", { class: "btn primary" }, "📣 Poster le message");
+    go.addEventListener("click", async () => {
+      if (!channel.value) return toast("Choisis un salon", false);
+      const r = await act(go, () => api(`/api/guilds/${g.id}/arewelegit`, { channelId: channel.value, text: text.value.trim() || null }), "Message posté").catch(() => null);
+      if (r) render(r);
+    });
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "✅ Sommes-nous legit ?")),
+      h("p", { class: "muted" }, "Poste le message avec ta bannière, ta photo et les boutons ✅ Legit / ❌ Pas legit. Un vote par membre. Sur Discord : /arewelegit."),
+      h("div", { class: "grid two" }, field("Salon", channel), field("Texte", text)),
+      h("div", { class: "mt8" }, go),
+      d.polls.length ? h("div", {}, h("h3", { class: "mt14" }, `Messages postés (${d.polls.length})`),
+        h("div", { class: "rows" }, d.polls.map((x) => {
+          const total = x.yes + x.no;
+          const pct = total ? Math.round((x.yes / total) * 100) : 0;
+          return h("div", { class: "row-item" },
+            h("div", { class: "num" }, total ? `${pct}%` : "—"),
+            h("div", { class: "grow" }, h("div", { class: "bold" }, `#${x.channel ?? x.channelId}`),
+              h("div", { class: "muted small" }, `✅ ${fr(x.yes)} legit · ❌ ${fr(x.no)} pas legit`)),
+            h("a", { class: "btn small ghost", href: x.url, target: "_blank", rel: "noopener" }, "Voir"));
+        }))) : null,
+    ].filter(Boolean));
+  };
+  load();
+  return card;
+}
+
 /** Carte « Quiz » : lancer, parties en cours, questions (ajout / retrait), classement. */
 function quizCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
@@ -2122,7 +2157,7 @@ function tabCommunity(g) {
           : h("p", { class: "muted m0" }, "Personne pour l'instant."));
     };
     api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;

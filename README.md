@@ -155,6 +155,13 @@ Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne
 - Pendant une partie, l'anti-spam ignore le salon.
 - Sur le site : onglet 🎉 Giveaways & tickets → carte **🧠 Quiz**, pour lancer, arrêter, ajouter, chercher et retirer des questions, voir le classement et le remettre à zéro.
 
+## Sommes-nous legit ? (/arewelegit)
+
+- **`/arewelegit [salon] [texte]`** (permission Gérer le serveur) poste « Sommes-nous legit ? ». Le message a ta **bannière** en grand, ta **photo** dans le petit carré, et deux boutons **✅ Legit** et **❌ Pas legit** avec leur compteur et le pourcentage.
+- Un vote par membre : on peut changer d'avis, et recliquer sur le même bouton retire le vote.
+- Pour changer les images, remplace `extensions/images/legit-banniere.jpg` et `extensions/images/legit-photo.jpg`.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **✅ Sommes-nous legit ?**, pour poster le message et voir les votes de chaque message.
+
 ## Le bot répond quand on lui parle
 
 Quand on **mentionne le bot** (@uhq bot), qu'on écrit **« uhq bot »** dans un message ou qu'on **répond à un de ses messages**, il répond.
@@ -363,7 +370,7 @@ panel/sauvegarde-discord.js  envoi et récupération des sauvegardes dans le sal
 panel/restaurer-depuis-discord.js  récupère la dernière sauvegarde au démarrage (disque effacé)
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping, /bingo, /quiz, réponses aux mentions), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping, /bingo, /quiz, /arewelegit, réponses aux mentions), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```
