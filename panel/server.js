@@ -786,6 +786,15 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return { available: true, ...ext.get(g) };
   }, { describe: ({ result }) => `Giveaways réservés à ${result?.roleName ? `@${result.roleName}` : "« Gérer le serveur »"}` });
 
+  /* ---------- Latence ---------- */
+  const latence = require("./latence.js").get(client);
+  const latencePayload = () => ({ limits: latence.limits, summary: latence.summary(60), samples: latence.samples() });
+  route("GET", "/api/latence", () => latencePayload());
+  route("POST", "/api/latence/mesurer", async () => {
+    await latence.sample();
+    return latencePayload();
+  });
+
   /* ---------- Sauvegarde automatique dans un salon Discord ---------- */
   const svgExt = () => (extensions || []).find((e) => e.sauvegardeDiscord)?.sauvegardeDiscord;
   svgExt()?.setFlush(() => {

@@ -61,6 +61,7 @@ module.exports = function soutien({ client, discord, dataDir, logger }) {
   };
 
   const warned = new Set();
+  const inFlight = new Map(); // guildId:userId → { want, at }
   /** Donne ou retire le rôle selon le statut. Renvoie "added", "removed" ou null. */
   async function check(member, presence, cfg = configOf(member.guild)) {
     if (!cfg.enabled || !cfg.role || member.user.bot) return null;
@@ -69,6 +70,13 @@ module.exports = function soutien({ client, discord, dataDir, logger }) {
     const want = matches(customStatus(presence), cfg.texts);
     const has = member.roles.cache.has(cfg.role.id);
     if (want === has) return null;
+    // Même changement déjà envoyé il y a peu (le cache de Discord n'est pas encore à jour) :
+    // on ne renvoie pas la requête, pour ne pas ralentir les autres changements de rôles
+    const key = `${member.guild.id}:${member.id}`;
+    const last = inFlight.get(key);
+    if (last && last.want === want && Date.now() - last.at < 15e3) return null;
+    inFlight.set(key, { want, at: Date.now() });
+    if (inFlight.size > 500) for (const [k, v] of inFlight) if (Date.now() - v.at > 15e3) inFlight.delete(k);
     if (!cfg.role.editable) {
       if (!warned.has(member.guild.id)) {
         warned.add(member.guild.id);

@@ -159,6 +159,21 @@ Le mot de passe du panneau et les connexions au site ne sont jamais envoyés.
 
 Tu peux aussi télécharger une sauvegarde en fichier depuis la page 💾. Quand tu restaures un fichier, il est aussi envoyé dans le salon, donc il tient même si Render efface le disque.
 
+## Latence (/ping)
+
+`/ping` et la carte **⚡ Latence** du tableau de bord montrent ce qui ralentit le bot. Le bot mesure toutes les minutes et garde les 6 dernières heures :
+- **Connexion à Discord** : le ping de la connexion en temps réel ;
+- **Réponse de l'API** : le temps d'une requête aller-retour vers Discord ;
+- **Réception des commandes** : le délai entre ton clic et le moment où le bot reçoit la commande ;
+- **Processeur** : la part utilisée de ce que l'hébergeur autorise, et le retard du programme quand il est trop occupé.
+
+Des conseils s'affichent quand c'est lent. Les deux causes principales :
+1. **La région Render.** Les serveurs de Discord sont dans l'est des États-Unis. Un service en Europe (Frankfurt) ajoute environ 90 ms à chaque action du bot.
+   - Sur Render, la région ne se change pas : crée un **nouveau Web Service** en région **Virginia (US East)**, avec le même dépôt, la même branche, la même commande et les mêmes variables d'environnement.
+   - Une fois le nouveau en ligne, supprime l'ancien. Les données reviennent toutes seules grâce à la sauvegarde dans Discord.
+   - Le site sera un peu plus lent à charger depuis la France, mais le bot répondra plus vite.
+2. **Le processeur du plan gratuit.** Il est limité à 0,1 processeur. La formule Starter donne 0,5 processeur et supprime la mise en veille.
+
 ## Le port
 
 Le panneau choisit le port dans cet ordre : `PANEL_PORT`, puis `SERVER_PORT` (hébergeurs Pterodactyl), puis `PORT` (Railway, Render…), puis `3000` par défaut.
@@ -282,11 +297,12 @@ panel/features.js        membres, modération, giveaways, tickets, statistiques,
 panel/commands-runner.js lance les vraies commandes slash du bot depuis le site
 panel/storage.js         fichiers du panneau : connexions, historique, statistiques
 panel/backup.js          création et restauration des sauvegardes
+panel/latence.js         mesure de la latence (carte du tableau de bord, /ping)
 panel/sauvegarde-discord.js  envoi et récupération des sauvegardes dans le salon Discord privé
 panel/restaurer-depuis-discord.js  récupère la dernière sauvegarde au démarrage (disque effacé)
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

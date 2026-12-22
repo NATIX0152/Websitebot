@@ -74,6 +74,12 @@ const GUARDS = [
     '    weeklyboard.flush();\n    try {\n      await globalThis.__avantArretBot?.();\n    } catch {\n    }\n    if (client.isReady()) {\n      console.log("🔴 Arrêt du bot…");',
     "arrêt du bot → sauvegarde",
   ],
+  // Latence : le classement de la semaine recréait un formateur de date (lent) à chaque message
+  [
+    '    function parisDate(ts = Date.now()) {\n      const p = Object.fromEntries(\n        new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ts)).map((x) => [x.type, x.value])\n      );\n      return p;\n    }\n',
+    '    var PARIS_FMT = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });\n    function parisDate(ts = Date.now()) {\n      const p = Object.fromEntries(\n        PARIS_FMT.formatToParts(new Date(ts)).map((x) => [x.type, x.value])\n      );\n      return p;\n    }\n',
+    "classement de la semaine → date",
+  ],
 ];
 
 function replaceOnce(search, replacement, label) {

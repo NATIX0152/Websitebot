@@ -80048,9 +80048,10 @@ var require_weeklyboard = __commonJS({
       fs.mkdirSync(path.dirname(FILE), { recursive: true });
       fs.writeFileSync(FILE, JSON.stringify(data));
     }
+    var PARIS_FMT = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     function parisDate(ts = Date.now()) {
       const p = Object.fromEntries(
-        new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ts)).map((x) => [x.type, x.value])
+        PARIS_FMT.formatToParts(new Date(ts)).map((x) => [x.type, x.value])
       );
       return p;
     }

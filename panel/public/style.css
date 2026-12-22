@@ -619,3 +619,24 @@ details > summary:hover { color: var(--text); }
 .ok-text { color: var(--ok); }
 .ml8 { margin-left: 8px; }
 @media (max-width: 700px) { .grid.three { grid-template-columns: 1fr; } }
+
+/* Latence (tableau de bord) */
+.lat-tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.lat-tile { background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.lat-value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0 2px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.lat-word { font-size: 12px; font-weight: 500; }
+.lat-tile.is-good .lat-word { color: var(--ok); }
+.lat-tile.is-mid .lat-word { color: var(--warn); }
+.lat-tile.is-bad .lat-word { color: #ff6b6e; }
+.chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .crosshair { stroke: var(--border-2); stroke-width: 1; }
+.chart .end-dot, .chart .hover-dot { stroke: var(--panel); stroke-width: 2; }
+.chart .end-label { fill: var(--text); font-size: 11px; font-variant-numeric: tabular-nums; }
+.lat-tips { background: rgba(245, 197, 66, .07); border: 1px solid rgba(245, 197, 66, .25); border-radius: 12px; padding: 12px 14px; }
+.lat-tips p { margin: 6px 0 0; }
+.table-scroll { overflow-x: auto; }
+.lat-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 8px; }
+.lat-table th, .lat-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.lat-table th { color: var(--muted); font-weight: 500; }
+.chart-tip.right { transform: translateX(5%); }
+@media (max-width: 600px) { .lat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lat-value { font-size: 18px; } }

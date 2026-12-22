@@ -280,6 +280,7 @@ async function pageDashboard() {
   show(
     hero,
     stats,
+    latencyCard(),
     h(
       "div",
       { class: "grid two mt14" },
@@ -321,6 +322,141 @@ async function pageDashboard() {
     const s = await refreshStatus().catch(() => null);
     if (s) onStatus(s);
   }, 15000);
+}
+
+/* ---------- Latence (tableau de bord) ---------- */
+const LAT_SERIES = [
+  { key: "gateway", label: "Connexion à Discord", short: "Discord", color: "#338ced" },
+  { key: "api", label: "Réponse de l'API", short: "API", color: "#e76624" },
+];
+function latencyCard() {
+  const card = h("div", { class: "card mt14" }, h("div", { class: "skeleton small-skel" }));
+  const LEVEL = { good: ["Rapide", "ok"], medium: ["Correct", "warn"], bad: ["Lent", "off"], unknown: ["Mesure en cours…", ""] };
+  const msText = (v) => (v == null ? "—" : `${fr(v)} ms`);
+  const WORD = { "is-good": "● rapide", "is-mid": "● correct", "is-bad": "● lent" };
+  const tile = (label, value, note, state) => h("div", { class: `lat-tile ${state || ""}` },
+    h("div", { class: "muted small" }, label),
+    h("div", { class: "lat-value" }, value, state ? h("span", { class: "lat-word" }, WORD[state]) : null),
+    note ? h("div", { class: "muted small" }, note) : null);
+  const grade = (v, good, ok) => (v == null ? "" : v <= good ? "is-good" : v <= ok ? "is-mid" : "is-bad");
+  const render = (d) => {
+    const now = d.summary;
+    const last = d.samples[d.samples.length - 1] || {};
+    const measure = h("button", { class: "btn small nowrap" }, "🔄 Mesurer maintenant");
+    measure.addEventListener("click", async () => {
+      const r = await act(measure, () => api("/api/latence/mesurer", {}), "Latence mesurée ✅").catch(() => null);
+      if (r) render(r);
+    });
+    const table = h("details", { class: "mt12" }, h("summary", { class: "muted small" }, "Voir les valeurs"),
+      h("div", { class: "table-scroll" }, h("table", { class: "lat-table" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Heure"), h("th", {}, "Discord"), h("th", {}, "API"), h("th", {}, "Réception"), h("th", {}, "Processeur"))),
+        h("tbody", {}, d.samples.slice(-15).reverse().map((x) => h("tr", {},
+          h("td", {}, new Date(x.t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })),
+          h("td", {}, msText(x.gateway)), h("td", {}, msText(x.api)), h("td", {}, msText(x.arrivee)), h("td", {}, `${x.cpu ?? "—"} % · retard ${msText(x.lag)}`)))))));
+    card.replaceChildren(
+      h("div", { class: "card-head" },
+        h("h2", {}, "⚡ Latence"),
+        h("div", { class: "actions" }, h("span", { class: `pill ${LEVEL[now.level][1]}` }, LEVEL[now.level][0]), measure)),
+      h("p", { class: "muted" }, "Mesurée toutes les minutes. Les valeurs sont les médianes de la dernière heure. Sur Discord : /ping."),
+      h("div", { class: "lat-tiles" },
+        tile("📡 Connexion à Discord", msText(now.gateway), last.gateway != null ? `maintenant ${msText(last.gateway)}` : null, grade(now.gateway, 80, 150)),
+        tile("🌐 Réponse de l'API", msText(now.api), last.api != null ? `maintenant ${msText(last.api)}` : null, grade(now.api, 100, 200)),
+        tile("📨 Réception des commandes", msText(now.arrivee), now.arrivee == null ? "aucune commande cette heure" : null, grade(now.arrivee, 400, 1000)),
+        tile("⚙️ Processeur", now.cpu == null ? "—" : `${now.cpu} %`, `retard ${msText(now.lag)} · ${d.limits.cpu < 1 ? `${String(d.limits.cpu).replace(".", ",")} processeur autorisé` : `${d.limits.cpu} cœur(s)`}`, grade(now.lag, 30, 80))),
+      d.samples.filter((x) => x.gateway != null || x.api != null).length >= 2
+        ? h("div", { class: "mt12" }, h("div", { class: "legend" }, LAT_SERIES.map((x) => legendItem(x.label, x.color))), lineChart(d.samples, LAT_SERIES))
+        : h("p", { class: "muted small" }, "Le graphique apparaît après quelques minutes de mesures."),
+      now.tips.length
+        ? h("div", { class: "lat-tips mt12" }, h("h3", { class: "mt0" }, "💡 Pour que le bot réponde plus vite"), now.tips.map((t) => h("p", { class: "small" }, t.text)))
+        : now.level === "good" ? h("p", { class: "small ok-text mt12" }, "✅ Rien à améliorer : le bot répond vite.") : null,
+      table);
+  };
+  const load = () => api("/api/latence").then(render).catch(() => card.remove());
+  load();
+  const timer = setInterval(() => (card.isConnected ? load() : clearInterval(timer)), 60e3);
+  pageCleanup.push(() => clearInterval(timer));
+  return card;
+}
+
+/** Courbes dans le temps (même unité pour toutes les séries). Survol = repère + info-bulle. */
+function lineChart(samples, defs) {
+  const narrow = window.innerWidth < 600;
+  const W = narrow ? 380 : 720, H = narrow ? 200 : 180, padL = 40, padR = narrow ? 78 : 92, padT = 10, padB = 24;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const t0 = samples[0].t, t1 = samples[samples.length - 1].t || t0 + 1;
+  const max = niceMax(Math.max(1, ...samples.flatMap((x) => defs.map((d) => x[d.key] || 0))));
+  const x = (t) => padL + ((t - t0) / Math.max(1, t1 - t0)) * innerW;
+  const y = (v) => padT + innerH - (v / max) * innerH;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": `Latence sur les ${Math.round((t1 - t0) / 60e3)} dernières minutes` });
+  for (const f of [0, 0.5, 1]) {
+    const v = Math.round(max * f);
+    svg.append(s("line", { x1: padL, x2: W - padR, y1: y(v), y2: y(v), class: f === 0 ? "axis" : "gridline" }), s("text", { x: padL - 6, y: y(v) + 4, class: "tick", "text-anchor": "end" }, `${fr(v)} ms`));
+  }
+  const hhmm = (t) => new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const nTicks = narrow ? 2 : 4;
+  let prevLabel = null;
+  for (let i = 0; i <= nTicks; i++) {
+    const t = t0 + ((t1 - t0) * i) / nTicks;
+    if (hhmm(t) === prevLabel) continue; // pas deux fois la même heure
+    prevLabel = hhmm(t);
+    svg.append(s("text", { x: x(t), y: H - 6, class: "tick", "text-anchor": i === 0 ? "start" : i === nTicks ? "end" : "middle" }, prevLabel));
+  }
+  // Une courbe par série (coupée là où une mesure manque)
+  const ends = [];
+  for (const d of defs) {
+    let path = "", pen = false, lastPt = null;
+    for (const p of samples) {
+      const v = p[d.key];
+      if (v == null) { pen = false; continue; }
+      path += `${pen ? "L" : "M"}${x(p.t).toFixed(1)},${y(v).toFixed(1)}`;
+      pen = true;
+      lastPt = { t: p.t, v };
+    }
+    svg.append(s("path", { d: path, class: "line", stroke: d.color }));
+    if (lastPt) ends.push({ d, ...lastPt, ly: y(lastPt.v) });
+  }
+  // Étiquettes au bout des courbes, écartées si elles se chevauchent
+  ends.sort((a, b) => a.ly - b.ly);
+  for (let i = 1; i < ends.length; i++) if (ends[i].ly - ends[i - 1].ly < 14) ends[i].ly = ends[i - 1].ly + 14;
+  for (const e of ends) {
+    svg.append(s("circle", { cx: x(e.t), cy: y(e.v), r: 4, fill: e.d.color, class: "end-dot" }));
+    svg.append(s("text", { x: x(e.t) + 10, y: e.ly + 4, class: "end-label" }, `${e.d.short} ${fr(e.v)} ms`));
+  }
+  // Survol : repère vertical + points + info-bulle sur la mesure la plus proche
+  const wrap = h("div", { class: "chart-wrap" });
+  const tip = h("div", { class: "chart-tip hidden" });
+  const cross = s("line", { class: "crosshair", y1: padT, y2: padT + innerH, visibility: "hidden" });
+  const dots = defs.map((d) => s("circle", { r: 4, fill: d.color, class: "hover-dot", visibility: "hidden" }));
+  svg.append(cross, ...dots);
+  const hit = s("rect", { x: padL, y: padT, width: innerW, height: innerH, fill: "transparent" });
+  hit.addEventListener("mousemove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    const mx = ((ev.clientX - r.left) / r.width) * W;
+    const t = t0 + ((mx - padL) / innerW) * (t1 - t0);
+    let best = samples[0];
+    for (const p of samples) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    const bx = x(best.t);
+    cross.setAttribute("x1", bx); cross.setAttribute("x2", bx); cross.setAttribute("visibility", "visible");
+    defs.forEach((d, i) => {
+      const v = best[d.key];
+      dots[i].setAttribute("visibility", v == null ? "hidden" : "visible");
+      if (v != null) { dots[i].setAttribute("cx", bx); dots[i].setAttribute("cy", y(v)); }
+    });
+    tip.replaceChildren(h("div", { class: "bold" }, hhmm(best.t)), ...defs.map((d) => h("div", {}, legendItem(`${d.label} : ${best[d.key] == null ? "—" : `${fr(best[d.key])} ms`}`, d.color))));
+    tip.classList.remove("hidden");
+    const pct = bx / W;
+    tip.style.left = `${pct * 100}%`;
+    tip.classList.toggle("left", pct > 0.6);
+    tip.classList.toggle("right", pct < 0.3);
+  });
+  hit.addEventListener("mouseleave", () => {
+    tip.classList.add("hidden");
+    cross.setAttribute("visibility", "hidden");
+    dots.forEach((dt) => dt.setAttribute("visibility", "hidden"));
+  });
+  svg.append(hit);
+  wrap.append(svg, tip);
+  return wrap;
 }
 
 const guildCard = (g) =>
