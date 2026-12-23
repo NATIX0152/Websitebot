@@ -51,23 +51,53 @@ async function call(token, method, route, { json, form } = {}) {
 
 const isBackupChannel = (ch) => ch && ch.type === 0 && (String(ch.topic || "").includes(MARK) || ch.name === CHANNEL_NAME);
 
-/** Cherche le salon de sauvegarde : d'abord celui connu, sinon dans tous les serveurs du bot. */
-async function findChannel(token, { channelId, guildId } = {}) {
+/**
+ * Cherche le salon de sauvegarde : d'abord celui imposé (SAUVEGARDE_SALON_ID) ou connu,
+ * sinon dans tous les serveurs du bot. S'il y en a plusieurs (un par serveur…), on prend
+ * celui qui a la sauvegarde la plus récente.
+ *
+ * Important : une erreur de Discord (limite, délai, panne) n'est PAS prise pour « pas de salon » :
+ * sinon le bot démarrerait vide, créerait un nouveau salon et y enverrait des données vides.
+ */
+async function findChannel(token, { channelId } = {}) {
   const forced = process.env.SAUVEGARDE_SALON_ID?.trim();
-  for (const id of [forced, channelId]) {
-    if (!id) continue;
-    const ch = await call(token, "GET", `/channels/${id}`).catch(() => null);
+  if (forced) {
+    const ch = await call(token, "GET", `/channels/${forced}`);
     if (ch && ch.type === 0) return ch;
+    throw new Error(`SAUVEGARDE_SALON_ID=${forced} n'est pas un salon textuel`);
+  }
+  const candidates = new Map();
+  if (channelId) {
+    const ch = await call(token, "GET", `/channels/${channelId}`).catch((err) => {
+      if ([403, 404].includes(err.status)) return null; // salon supprimé ou plus accessible
+      throw err;
+    });
+    if (ch && ch.type === 0) candidates.set(ch.id, ch);
   }
   const guilds = (await call(token, "GET", "/users/@me/guilds")) || [];
-  guilds.sort((a, b) => (b.id === guildId) - (a.id === guildId));
   for (const g of guilds) {
-    const channels = (await call(token, "GET", `/guilds/${g.id}/channels`).catch(() => [])) || [];
-    // Le repère dans le sujet est prioritaire sur le nom (le salon peut être renommé)
-    const found = channels.find((c) => c.type === 0 && String(c.topic || "").includes(MARK)) || channels.find(isBackupChannel);
-    if (found) return { ...found, guild_id: found.guild_id || g.id };
+    const channels = await call(token, "GET", `/guilds/${g.id}/channels`).catch((err) => {
+      if ([403, 404].includes(err.status)) return [];
+      throw err;
+    });
+    for (const c of channels || []) if (isBackupChannel(c)) candidates.set(c.id, { ...c, guild_id: c.guild_id || g.id });
   }
-  return null;
+  const list = [...candidates.values()];
+  if (list.length <= 1) return list[0] || null;
+  // Plusieurs salons : celui dont la meilleure sauvegarde est la plus récente
+  const me = await call(token, "GET", "/users/@me");
+  let best = null;
+  let bestAt = -1;
+  for (const ch of list) {
+    const backups = await listBackups(token, ch.id, me.id, 50).catch(() => []);
+    const top = pickBest(backups);
+    const at = top ? Date.parse(top.createdAt) : 0;
+    if (at > bestAt) {
+      best = ch;
+      bestAt = at;
+    }
+  }
+  return best;
 }
 
 /** Lit les infos glissées dans le message (« -# … » en bas du message). */

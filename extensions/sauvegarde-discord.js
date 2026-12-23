@@ -108,7 +108,9 @@ module.exports = function sauvegardeDiscord({ client, discord, dataDir, logger }
         // Protection : jamais une sauvegarde automatique bien plus petite que la dernière du salon
         // (données perdues au démarrage) — sinon elle remplacerait la bonne. « /sauvegarde maintenant » force.
         if (!force) {
-          const latest = (await lib.listBackups(getToken(), ch.id, client.user?.id || null, 10).catch(() => []))[0];
+          // On compare à la meilleure sauvegarde récente (pas seulement la dernière, qui peut déjà être mauvaise).
+          // Si Discord ne répond pas, on n'envoie rien plutôt que de risquer d'écraser la bonne.
+          const latest = lib.pickBest(await lib.listBackups(getToken(), ch.id, client.user?.id || null, 15));
           if (lib.looksTruncated(backup, latest)) {
             const why = `données bien plus petites que la dernière sauvegarde (${(backup.size / 1024).toFixed(0)} Ko contre ${(latest.bytes / 1024).toFixed(0)} Ko) : envoi bloqué pour ne pas l'écraser`;
             if (!state().lastError?.startsWith("données bien plus petites")) {
