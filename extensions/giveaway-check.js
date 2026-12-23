@@ -133,9 +133,16 @@ module.exports = function giveawayCheck({ client, discord, dataDir }) {
   client.on(Events.MessageCreate, (message) => {
     if (message.author.id !== client.user?.id || !message.guild) return;
     const c = message.content || "";
-    if (!/^🎉 Bravo .* Vous gagnez/s.test(c) && !/Nouveau\(x\) gagnant\(s\)/.test(c)) return;
+    // Fin du giveaway (« 🎉 Bravo … Vous gagnez … ») ou reroll (« 🔁 Nouveau tirage pour … »)
+    if (!/^🎉 Bravo .* Vous gagnez/s.test(c) && !/^🔁 Nouveau tirage pour /.test(c)) return;
     if (!message.mentions.users.size || message.components.length) return;
-    message.edit({ components: [row()] }).catch(() => {});
+    message.edit({ components: [row()] }).catch(() => {
+      // Si Discord refuse de modifier le message (réponse à une commande…), on poste le bouton juste en dessous
+      const ids = [...message.mentions.users.keys()].filter((id) => id !== client.user.id);
+      message.channel
+        .send({ content: `🔎 Check des gagnants : ${ids.map((id) => `<@${id}>`).join(", ")}`, components: [row()], allowedMentions: { parse: [] } })
+        .catch(() => {});
+    });
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
