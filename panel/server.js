@@ -951,6 +951,35 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     }
   }, { describe: ({ body, guild }) => `Image IA postée dans #${guild?.channels.cache.get(body.channelId)?.name ?? body.channelId} : ${String(body.prompt || "").slice(0, 60)}` });
 
+  /* ---------- Compteur infini ---------- */
+  const countExt = () => (extensions || []).find((e) => e.compteur)?.compteur;
+  const countPayload = async (g, ext) => {
+    const s = ext.status(g);
+    return { available: true, ...s, leaderboard: await Promise.all(s.leaderboard.map(async (x) => ({ ...x, user: await userInfo(x.userId) }))) };
+  };
+  route("GET", "/api/guilds/:id/compteur", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = countExt();
+    return ext ? countPayload(g, ext) : { available: false };
+  });
+  route("POST", "/api/guilds/:id/compteur", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = countExt();
+    if (!ext) throw new HttpError(503, "Extension compteur absente du bot");
+    try {
+      if (body.resetScores) ext.resetScores(g.id);
+      else {
+        const before = ext.status(g);
+        ext.configure(g, { channelId: body.channelId || undefined, enabled: body.enabled, current: body.current ?? undefined, allowTwice: body.allowTwice });
+        const after = ext.status(g);
+        if (after.enabled && (!before.enabled || before.channelId !== after.channelId)) await ext.announce(g);
+      }
+    } catch (err) {
+      throw bad(err.message);
+    }
+    return countPayload(g, ext);
+  }, { describe: ({ body }) => (body.resetScores ? "Classement du compteur remis à zéro" : body.current != null ? `Compteur remis à ${body.current}` : "Compteur infini configuré") });
+
   /* ---------- Règlement & hiérarchie ---------- */
   const extFor = (command) => (extensions || []).find((e) => e.handles?.(command));
   const KINDS = { reglement: "reglementdefinir", hierarchie: "hierarchiedefinir" };

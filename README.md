@@ -193,6 +193,21 @@ Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne
 - Le bot a besoin de la permission **Gérer les expressions**.
 - Sur le site : onglet **ℹ️ Infos** du serveur → carte **😀 Emojis du serveur**, qui affiche la liste et des boutons pour supprimer (tous, non animés ou animés) et pour remettre.
 
+## Compteur infini (/compteur)
+
+Dans un salon, les membres comptent **1, 2, 3…** sans fin.
+- Un message qui **n'est pas un nombre** (texte, image, sticker) est **supprimé**.
+- Un **mauvais nombre** est **supprimé**. Le bot écrit « ❌ @membre, tu t'es trompé ! Le prochain nombre est **N** », puis efface ce message après 5 secondes. Le compte **ne repart pas à zéro**.
+- Par défaut, on ne peut pas compter **deux fois de suite**. Cette règle se règle.
+- 🎉 en réaction tous les 100, et une annonce tous les 1 000.
+- Si quelqu'un supprime ou modifie le dernier bon nombre, le bot le réécrit pour que tout le monde suive.
+- Commandes :
+  - **`/compteur salon [salon] [deux_fois_de_suite]`** active le compteur et poste les règles (staff) ;
+  - `/compteur desactiver` et `/compteur definir nombre` (staff) ;
+  - `/compteur statut` et `/compteur classement`.
+- Le bot a besoin de **Gérer les messages** dans le salon. L'anti-spam ignore ce salon.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **🔢 Compteur infini** : dernier nombre, prochain, record, salon, marche/arrêt, « deux fois de suite », changer le nombre, et classement avec le nombre d'erreurs.
+
 ## Sommes-nous legit ? (/arewelegit)
 
 - **`/arewelegit [salon] [texte]`** (permission Gérer le serveur) poste « Sommes-nous legit ? ». Le message a ta **bannière** en grand, ta **photo** dans le petit carré, et deux boutons **✅ Legit** et **❌ Pas legit** avec leur compteur et le pourcentage.
@@ -425,7 +440,7 @@ panel/sauvegarde-discord.js  envoi et récupération des sauvegardes dans le sal
 panel/restaurer-depuis-discord.js  récupère la dernière sauvegarde au démarrage (disque effacé)
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping, /bingo, /quiz, /arewelegit, /votefame, /image, réponses aux mentions), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping, /bingo, /quiz, /arewelegit, /votefame, /image, /compteur, réponses aux mentions), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

@@ -1557,6 +1557,54 @@ function legitCard(g) {
   return card;
 }
 
+/** Carte « Compteur infini » : salon, nombre actuel, règles, classement. */
+function countCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const load = () => api(`/api/guilds/${g.id}/compteur`).then(render).catch(() => card.remove());
+  const send = async (btn, body, msg) => {
+    const r = await act(btn, () => api(`/api/guilds/${g.id}/compteur`, body), msg).catch(() => null);
+    if (r) render(r);
+  };
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const channel = channelSelect(g.channels, d.channelId, "— Salon du compteur —");
+    const enabled = h("input", { type: "checkbox", checked: d.enabled });
+    const twice = h("input", { type: "checkbox", checked: d.allowTwice });
+    const saveBtn = h("button", { class: "btn primary" }, "💾 Enregistrer");
+    saveBtn.addEventListener("click", () => {
+      if (enabled.checked && !channel.value) return toast("Choisis un salon", false);
+      send(saveBtn, { channelId: channel.value || null, enabled: enabled.checked, allowTwice: twice.checked }, "Compteur enregistré");
+    });
+    const num = h("input", { type: "number", min: 0, value: String(d.current) });
+    const setBtn = h("button", { class: "btn" }, "Définir");
+    setBtn.addEventListener("click", () => {
+      if (!confirm(`Mettre le dernier nombre à ${num.value} ? Le prochain sera ${Number(num.value) + 1}.`)) return;
+      send(setBtn, { current: Number(num.value) }, "Nombre changé");
+    });
+    const medals = ["🥇", "🥈", "🥉"];
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "🔢 Compteur infini"), h("span", { class: `pill ${d.enabled ? "ok" : ""}` }, d.enabled ? "Actif" : "Désactivé")),
+      h("p", { class: "muted" }, "Les membres comptent 1, 2, 3… sans fin. Les messages qui ne sont pas des nombres et les mauvais nombres sont supprimés ; le bot dit à la personne qu'elle s'est trompée (message effacé après 5 s). Le compte ne repart pas à zéro. Sur Discord : /compteur salon, /compteur classement."),
+      d.enabled && !d.canDelete ? h("p", { class: "warn-text small" }, "⚠️ Le bot n'a pas « Gérer les messages » dans ce salon : il ne peut pas supprimer les erreurs.") : null,
+      h("div", { class: "grid three mb12" }, stat("🔢", "Dernier nombre", fr(d.current)), stat("➡️", "Prochain", fr(d.next)), stat("🏆", "Record", fr(d.record))),
+      h("div", { class: "grid two" }, field("Salon", channel), h("div", {},
+        h("label", { class: "check mt12" }, sw(enabled), h("span", {}, "Compteur actif")),
+        h("label", { class: "check mt8" }, sw(twice), h("span", {}, "Autoriser à compter deux fois de suite")))),
+      h("div", { class: "mt8" }, saveBtn),
+      h("div", { class: "mt14" }, field("Changer le dernier nombre", h("div", { class: "row-inline" }, num, setBtn), "Le prochain nombre attendu sera celui-ci + 1.")),
+      d.leaderboard.length ? h("div", {}, h("div", { class: "card-head mt14" }, h("h3", { class: "m0" }, "🏆 Ceux qui ont le plus compté"),
+        h("button", { class: "btn small ghost", onclick: (e) => confirm("Remettre le classement du compteur à zéro ?") && send(e.currentTarget, { resetScores: true }, "Classement remis à zéro") }, "Remettre à zéro")),
+        h("div", { class: "rows" }, d.leaderboard.map((x, i) => h("div", { class: "row-item" },
+          h("div", { class: "num" }, medals[i] ?? String(i + 1)), avatar(x.user.avatar, "avatar sm"),
+          h("div", { class: "grow bold" }, x.user.name),
+          h("div", { class: "muted small nowrap" }, `${plural(x.count, "nombre")}${x.errors ? ` · ${plural(x.errors, "erreur")}` : ""}`))))) : null,
+    ].filter(Boolean));
+  };
+  load();
+  const timer = setInterval(() => (card.isConnected ? !card.contains(document.activeElement) && load() : clearInterval(timer)), 15e3);
+  return card;
+}
+
 /** Carte « Quiz » : lancer, parties en cours, questions (ajout / retrait), classement. */
 function quizCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
@@ -2288,7 +2336,7 @@ function tabCommunity(g) {
           : h("p", { class: "muted m0" }, "Personne pour l'instant."));
     };
     api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, iaCard()), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, countCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, iaCard()), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;
