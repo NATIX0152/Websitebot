@@ -883,6 +883,45 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return { available: true, result: r, ...ext.info(g) };
   }, { describe: ({ body }) => (body.action === "restaurer" ? "Emojis du serveur remis" : "Emojis du serveur supprimés") });
 
+  /* ---------- Vote de fame ---------- */
+  const fameExt = () => (extensions || []).find((e) => e.votefame)?.votefame;
+  const famePayload = async (g, ext) => {
+    const s = ext.status(g);
+    return {
+      available: true,
+      ...s,
+      current: s.current ? { ...s.current, user: await userInfo(s.current.userId), url: `https://discord.com/channels/${g.id}/${s.current.channelId}/${s.current.messageId}` } : null,
+      history: await Promise.all(s.history.map(async (h) => ({ ...h, user: await userInfo(h.userId), url: `https://discord.com/channels/${g.id}/${h.channelId}/${h.messageId}` }))),
+    };
+  };
+  const fameTry = async (fn) => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+  };
+  route("GET", "/api/guilds/:id/votefame", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = fameExt();
+    return ext ? famePayload(g, ext) : { available: false };
+  });
+  route("POST", "/api/guilds/:id/votefame", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = fameExt();
+    if (!ext) throw new HttpError(503, "Extension vote de fame absente du bot");
+    await fameTry(async () => {
+      if (body.action === "lancer") {
+        const member = body.userId ? await g.members.fetch(snowflake(body.userId, "Membre")).catch(() => null) : null;
+        if (body.userId && !member) throw new Error("Ce membre n'est pas sur le serveur.");
+        await ext.start(g, { member, by: "le panneau" });
+      } else if (body.action === "finir") await ext.finish(g);
+      else ext.configure(g, { channelId: body.channelId || undefined, intervalMin: body.intervalMin != null ? Number(body.intervalMin) : undefined, enabled: body.enabled });
+    });
+    return famePayload(g, ext);
+  }, { describe: ({ body }) => (body.action === "lancer" ? "Vote de fame lancé" : body.action === "finir" ? "Vote de fame terminé" : "Vote de fame configuré") });
+
   /* ---------- Règlement & hiérarchie ---------- */
   const extFor = (command) => (extensions || []).find((e) => e.handles?.(command));
   const KINDS = { reglement: "reglementdefinir", hierarchie: "hierarchiedefinir" };

@@ -1425,6 +1425,54 @@ function fmtDuration(ms) {
 }
 const ACTION_LABEL = { mute: "🔇 mute", kick: "👢 expulsion", ban: "🔨 bannissement" };
 
+/** Carte « Vote de fame » : salon, fréquence, vote en cours, derniers résultats. */
+function fameCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const load = () => api(`/api/guilds/${g.id}/votefame`).then(render).catch(() => card.remove());
+  const send = async (btn, body, msg) => {
+    const r = await act(btn, () => api(`/api/guilds/${g.id}/votefame`, body), msg).catch(() => null);
+    if (r) render(r);
+  };
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const channel = channelSelect(g.channels, d.channelId, "— Salon des votes —");
+    const interval = h("select", {}, d.intervals.map((i) => h("option", { value: String(i.value), selected: i.value === d.intervalMin }, `Toutes les ${i.label}`)));
+    const enabled = h("input", { type: "checkbox", checked: d.enabled });
+    const saveBtn = h("button", { class: "btn primary" }, "💾 Enregistrer");
+    saveBtn.addEventListener("click", () => {
+      if (enabled.checked && !channel.value) return toast("Choisis un salon", false);
+      send(saveBtn, { channelId: channel.value || null, intervalMin: Number(interval.value), enabled: enabled.checked }, "Vote de fame enregistré");
+    });
+    const picker = memberPicker(g);
+    const launch = h("button", { class: "btn" }, "🎲 Lancer un vote maintenant");
+    launch.addEventListener("click", () => {
+      if (!d.channelId && !channel.value) return toast("Choisis et enregistre d'abord un salon", false);
+      send(launch, { action: "lancer", userId: picker.get() || null }, "Vote lancé");
+    });
+    const finish = d.current ? h("button", { class: "btn small danger" }, "Finir le vote") : null;
+    finish?.addEventListener("click", () => send(finish, { action: "finir" }, "Vote terminé, résultat posté"));
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "🌟 Vote de fame"), h("span", { class: `pill ${d.enabled ? "ok" : ""}` }, d.enabled ? "Actif" : "En pause")),
+      h("p", { class: "muted" }, "Le bot poste la carte de profil d'un membre au hasard. Les membres notent avec 1, 2, 5, 7 ou 10 (un vote par personne). À la fin, il calcule la moyenne et dit si la personne a de la fame. Sur Discord : /votefame config, /votefame maintenant."),
+      d.emojisCreated < 5 ? h("p", { class: "warn-text small" }, `⚠️ ${d.emojisCreated}/5 emojis de vote créés : il manque de la place dans les emojis du serveur (le bot utilise 1️⃣ 2️⃣ 5️⃣ 7️⃣ 🔟 en attendant).`) : null,
+      d.current ? h("div", { class: "row-item mb12" }, avatar(d.current.user.avatar, "avatar sm"),
+        h("div", { class: "grow" }, h("div", { class: "bold" }, `Vote en cours : ${d.current.user.name}`),
+          h("div", { class: "muted small" }, `Fin le ${fmtDate(d.current.endsAt, true)} · `, h("a", { href: d.current.url, target: "_blank", rel: "noopener" }, "voir"))), finish) : null,
+      h("div", { class: "grid three" }, field("Salon", channel), field("Nouvelle personne", interval), h("label", { class: "check mt12" }, sw(enabled), h("span", {}, "Votes automatiques"))),
+      h("div", { class: "mt8" }, saveBtn),
+      h("h3", { class: "mt14" }, "Lancer un vote tout de suite"),
+      field("Membre (vide = au hasard)", picker.el),
+      h("div", { class: "mt8" }, launch),
+      d.history.length ? h("div", {}, h("h3", { class: "mt14" }, "Derniers résultats"),
+        h("div", { class: "rows" }, d.history.map((x) => h("div", { class: "row-item" }, avatar(x.user.avatar, "avatar sm"),
+          h("div", { class: "grow" }, h("div", { class: "bold" }, x.user.name), h("div", { class: "muted small" }, `${x.count ? `${String(x.avg.toFixed(1)).replace(".", ",")}/10 · ${plural(x.count, "vote")}` : "aucun vote"} · ${fmtDate(x.at, true)}`)),
+          h("span", { class: `pill ${x.fame ? "ok" : ""} nowrap` }, x.count ? (x.label ?? (x.fame ? "🌟 a de la fame" : "❌ pas de fame")) : "—"))))) : null,
+    ].filter(Boolean));
+  };
+  load();
+  return card;
+}
+
 /** Carte « Sommes-nous legit ? » : poster le message de vote et voir les résultats. */
 function legitCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
@@ -2191,7 +2239,7 @@ function tabCommunity(g) {
           : h("p", { class: "muted m0" }, "Personne pour l'instant."));
     };
     api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;

@@ -155,6 +155,35 @@ Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne
 - Pendant une partie, l'anti-spam ignore le salon.
 - Sur le site : onglet 🎉 Giveaways & tickets → carte **🧠 Quiz**, pour lancer, arrêter, ajouter, chercher et retirer des questions, voir le classement et le remettre à zéro.
 
+## Vote de fame (/votefame)
+
+À intervalle régulier, le bot choisit **un membre au hasard** et poste sa **carte de profil**. C'est une image dessinée comme un profil Discord : bannière (ou couleur du profil), photo avec le statut, pseudo, @nom, « Membre depuis » et rôles en couleur. Le bot ne peut pas faire une vraie capture d'écran de Discord.
+- Le message affiche les notes :
+  - <:fame1:> = 1/10
+  - <:fame2:> = 2/10
+  - <:fame5:> = 5/10
+  - <:fame7:> = 7/10
+  - <:fame10:> = 10/10
+  
+  Le bot ajoute ces réactions pour que les membres votent.
+- **Les emojis** `fame1`, `fame2`, `fame5`, `fame7` et `fame10` sont créés automatiquement (des carrés colorés avec le chiffre). S'il n'y a plus de place dans les emojis du serveur, le bot utilise 1️⃣ 2️⃣ 5️⃣ 7️⃣ 🔟.
+- **Un vote par personne** : une nouvelle réaction remplace l'ancienne (il faut que le bot ait « Gérer les messages »). La personne notée ne peut pas voter pour elle-même.
+- **À la fin du vote**, quand le membre suivant arrive, le bot répond avec la moyenne, le nombre de votes par note et le verdict :
+
+  | Moyenne | Verdict |
+  |---|---|
+  | 9 à 10 | 👑 légende |
+  | 7 à 9 | 🌟 a de la fame |
+  | 5 à 7 | ✨ un peu de fame |
+  | 3 à 5 | 😬 pas vraiment de fame |
+  | moins de 3 | ❌ pas de fame |
+- Commandes :
+  - **`/votefame config salon intervalle [actif]`** : le salon, et une nouvelle personne toutes les 15 min, 30 min, 1 h, 2 h, 3 h, 6 h, 12 h ou 24 h ;
+  - **`/votefame maintenant [membre]`** et **`/votefame arreter`** (staff) ;
+  - **`/votefame statut`**.
+- Le bot évite de reprendre une personne qui vient de passer.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **🌟 Vote de fame** (salon, fréquence, marche/arrêt, lancer pour un membre choisi ou au hasard, finir le vote, derniers résultats).
+
 ## Supprimer les emojis du serveur (/emojis)
 
 - **`/emojis supprimer [type:Tous|Non animés|Animés]`** (administrateurs) supprime les emojis de **Paramètres du serveur → Émoji**. Un bouton de confirmation s'affiche avant.
