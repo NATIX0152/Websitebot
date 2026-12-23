@@ -951,6 +951,17 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     }
   }, { describe: ({ body, guild }) => `Image IA postée dans #${guild?.channels.cache.get(body.channelId)?.name ?? body.channelId} : ${String(body.prompt || "").slice(0, 60)}` });
 
+  /* ---------- Check des gagnants de giveaway ---------- */
+  route("POST", "/api/guilds/:id/giveaway-check", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = (extensions || []).find((e) => e.giveawayCheck)?.giveawayCheck;
+    if (!ext) throw new HttpError(503, "Extension « Check » absente du bot");
+    const ids = (Array.isArray(body.userIds) ? body.userIds : []).filter((id) => /^\d{15,22}$/.test(id));
+    if (!ids.length) throw bad("Aucun gagnant à vérifier");
+    const results = await ext.check(g, ids);
+    return { results: await Promise.all(results.map(async (r) => ({ ...r, user: await userInfo(r.userId) }))) };
+  });
+
   /* ---------- Compteur infini ---------- */
   const countExt = () => (extensions || []).find((e) => e.compteur)?.compteur;
   const countPayload = async (g, ext) => {

@@ -193,6 +193,16 @@ Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne
 - Le bot a besoin de la permission **Gérer les expressions**.
 - Sur le site : onglet **ℹ️ Infos** du serveur → carte **😀 Emojis du serveur**, qui affiche la liste et des boutons pour supprimer (tous, non animés ou animés) et pour remettre.
 
+## Bouton « Check » des gagnants de giveaway
+
+À la fin d'un giveaway (et après un reroll), l'annonce des gagnants a un bouton **🔎 Check**. **Seuls les administrateurs** peuvent l'utiliser, et la réponse n'est visible que par eux. Pour chaque gagnant, il montre :
+- s'il est **en vocal**, dans quel salon et **depuis combien de temps**. Changer de salon ne remet pas le compteur à zéro. Pour les gens déjà en vocal quand le bot démarre, c'est « au moins » depuis le démarrage ;
+- si ce vocal est **public**, c'est-à-dire visible et rejoignable par @everyone, ou **privé** ;
+- s'il a **/Akira** dans son statut personnalisé (majuscules ou non), avec son statut affiché sinon ;
+- micro coupé ou sourdine.
+
+Sur le site : onglet 🎉 Giveaways & tickets → **Terminés** → bouton **🔎 Check** sur chaque giveaway, avec un bouton « Actualiser ».
+
 ## Compteur infini (/compteur)
 
 Dans un salon, les membres comptent **1, 2, 3…** sans fin.

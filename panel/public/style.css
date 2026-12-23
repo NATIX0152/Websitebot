@@ -664,3 +664,7 @@ details > summary:hover { color: var(--text); }
 
 /* Images IA : aperçu */
 .ai-preview { display: block; max-width: 100%; max-height: 420px; border-radius: 12px; margin-bottom: 8px; }
+
+.check-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.check-row { align-items: flex-start; }
+.pill.nodot::before { display: none; }

@@ -154,6 +154,7 @@ module.exports = function registerFeatures(ctx) {
         winnersCount: x.winnersCount,
         entrants: (x.entrants || []).length,
         winners: (x.winners || []).map((id) => names[id]?.name ?? id),
+        winnerIds: x.winners || [],
         channel: g.channels.cache.get(x.channelId)?.name ?? null,
         url: `https://discord.com/channels/${g.id}/${x.channelId}/${messageId}`,
       })),

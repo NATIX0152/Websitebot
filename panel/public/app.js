@@ -2188,6 +2188,36 @@ function progressionCards(g) {
 /* ======================================================================
  * Onglet « Giveaways & tickets »
  * ====================================================================== */
+/** Fenêtre « Check » : les gagnants sont-ils en vocal (public), depuis quand, avec /Akira dans le statut ? */
+function giveawayCheckDialog(g, x) {
+  const body = h("div", {}, h("div", { class: "skeleton small-skel" }));
+  const dur = (ms) => {
+    const m = Math.floor(ms / 6e4);
+    if (m < 1) return "moins d'une minute";
+    return [Math.floor(m / 1440) && `${Math.floor(m / 1440)} j`, Math.floor((m % 1440) / 60) && `${Math.floor((m % 1440) / 60)} h`, m % 60 && `${m % 60} min`].filter(Boolean).join(" ");
+  };
+  const yesNo = (ok, yes, no) => h("span", { class: `pill ${ok ? "ok nodot" : "off"}` }, ok ? yes : no);
+  const load = () => api(`/api/guilds/${g.id}/giveaway-check`, { userIds: x.winnerIds }).then((d) => {
+    body.replaceChildren(h("div", { class: "rows" }, d.results.map((r) => h("div", { class: "row-item check-row" },
+      avatar(r.user.avatar, "avatar sm"),
+      h("div", { class: "grow" },
+        h("div", { class: "bold" }, r.present ? r.name : r.user.name),
+        !r.present ? h("div", { class: "warn-text small" }, "N'est plus sur le serveur.") :
+        h("div", { class: "check-pills" },
+          r.inVoice
+            ? yesNo(true, `🎙️ En vocal : #${r.channelName} depuis ${r.durationMs != null ? dur(r.durationMs) : "?"}${r.sinceApprox ? " (au moins)" : ""}`, "")
+            : yesNo(false, "", "🎙️ Pas en vocal"),
+          r.inVoice ? yesNo(r.publicVoice, "🌍 Vocal public", "🔒 Vocal privé") : null,
+          yesNo(r.akira, "🏷️ /Akira dans le statut", "🏷️ Pas de /Akira"),
+          r.muted ? h("span", { class: "pill" }, "🔇 Micro coupé") : null),
+        r.present && r.customStatus ? h("div", { class: "muted small mt8" }, `Statut : « ${r.customStatus} »`) : null)))));
+  }).catch((e) => body.replaceChildren(h("p", { class: "warn-text" }, e.message)));
+  load();
+  const refresh = h("button", { class: "btn mt14" }, "🔄 Actualiser");
+  refresh.addEventListener("click", load);
+  openModal(`🔎 Check : ${x.prize}`, h("div", {}, h("p", { class: "muted small" }, "Pour chaque gagnant : en vocal (et depuis quand), vocal public ou privé, et « /Akira » dans le statut."), body, refresh), { wide: true });
+}
+
 function tabCommunity(g) {
   const root = h("div", {}, h("div", { class: "skeleton" }));
   const load = async () => {
@@ -2205,7 +2235,9 @@ function tabCommunity(g) {
             : `Fin le ${fmtDate(x.endsAt, true)} · ${x.entrants} participant(s) · ${x.winnersCount} gagnant(s)`,
           x.channel ? ` · #${x.channel} · ` : " · ", h("a", { href: x.url, target: "_blank", rel: "noopener" }, "voir"))),
       x.ended
-        ? h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "giveaway", sub: "reroll", preset: { message_id: x.messageId }, title: `Relancer le tirage : ${x.prize}`, onDone: reload }) }, "🔁 Relancer le tirage")
+        ? h("div", { class: "row-inline" },
+          x.winnerIds?.length ? h("button", { class: "btn small", onclick: () => giveawayCheckDialog(g, x) }, "🔎 Check") : null,
+          h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "giveaway", sub: "reroll", preset: { message_id: x.messageId }, title: `Relancer le tirage : ${x.prize}`, onDone: reload }) }, "🔁 Relancer le tirage"))
         : h("button", { class: "btn small", onclick: () => quickRun(g, { name: "giveaway", sub: "terminer", options: { message_id: x.messageId }, confirmText: `Terminer maintenant le giveaway « ${x.prize} » et tirer les gagnants ?`, onDone: reload }) }, "⏹ Terminer"));
     // Qui peut lancer des giveaways (rôle uhq par défaut)
     const gwRoleBox = h("div", { class: "gw-role" });
