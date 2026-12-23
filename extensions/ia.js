@@ -56,7 +56,7 @@ module.exports = function ia({ client, discord }) {
       "Tu peux utiliser un peu de mise en forme Discord (gras, listes) et des emojis avec modération. " +
       "Tu ne mentionnes jamais @everyone ou @here et tu ne te fais pas passer pour un humain. " +
       "Tu ne peux faire aucune action sur le serveur (bannir, donner des rôles…) : pour ça, les membres utilisent les commandes slash, " +
-      "comme /aide pour la liste. Si on te demande quelque chose de dangereux, illégal ou méchant envers quelqu'un, tu refuses poliment. " +
+      "comme /aide pour la liste. Si on te demande une image, dis d'écrire « uhq bot dessine … » ou d'utiliser /image. Si on te demande quelque chose de dangereux, illégal ou méchant envers quelqu'un, tu refuses poliment. " +
       `La personne qui te parle s'appelle ${message.member?.displayName ?? message.author.username}.`
     );
   }
@@ -110,6 +110,17 @@ module.exports = function ia({ client, discord }) {
       const ok = allowed(message.author.id);
       if (ok === "cooldown") return;
       if (ok === "quota") return message.reply({ content: "⏳ Tu m'as beaucoup parlé cette heure-ci, réessaie un peu plus tard !", allowedMentions: { repliedUser: false } }).catch(() => {});
+      // « uhq bot dessine… / génère une image de… » → image (extensions/image.js)
+      const draw = text.match(/^(?:(?:peux[- ]tu|tu peux|stp|s'il te plait|s'il te plaît)\s+)?(?:dessiner?(?:[- ]moi)?(?=[\s:]|$)|g[ée]n[èe]re(?:-moi)?\s+(?:une?\s+)?(?:image|photo|dessin)|cr[ée]e(?:-moi)?\s+(?:une?\s+)?(?:image|photo|dessin)|fais(?:-moi)?\s+(?:une?\s+)?(?:image|photo|dessin))\s*(?:de |d'|du |des |avec |:)?\s*(.+)/i);
+      if (draw && globalThis.__imageIA?.enabled()) {
+        message.channel.sendTyping().catch(() => {});
+        try {
+          await globalThis.__imageIA.generateFor(message.member, draw[1].trim(), "carre", (payload) => message.reply({ ...payload, allowedMentions: { parse: [], repliedUser: true } }));
+        } catch (err) {
+          await message.reply({ content: `❌ ${err.message}`, allowedMentions: { repliedUser: false } }).catch(() => {});
+        }
+        return;
+      }
       let answer;
       if (!key()) {
         answer = simpleAnswer(message);

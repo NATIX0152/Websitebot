@@ -209,6 +209,19 @@ Quand on **mentionne le bot** (@uhq bot), qu'on écrit **« uhq bot »** dans un
 - `OPENAI_MODEL` change le modèle (gpt-4o-mini par défaut). `IA_DESACTIVEE=1` coupe la fonction.
 - **Ne mets jamais la clé dans le code** ni dans un message : uniquement dans les variables d'environnement de Render.
 
+## Images IA (/image)
+
+Avec la même clé `OPENAI_API_KEY`, le bot génère des images sur demande.
+- **`/image description:un chat astronaute [format:Carré|Paysage|Portrait]`**. L'image arrive en moins d'une minute.
+- Ou en parlant au bot : « **uhq bot dessine** un dragon », « uhq bot **génère une image de** forêt », « uhq bot **fais-moi une image** d'un loup ».
+- Le modèle utilisé est **gpt-image-1**. Il demande une organisation vérifiée chez OpenAI : sinon, le bot passe tout seul sur **dall-e-3**.
+- Les limites protègent ton crédit (une image coûte quelques centimes) :
+  - **3 images par heure et par membre**, réglable avec `IMAGE_PAR_HEURE` ;
+  - **30 par jour pour le serveur**, réglable avec `IMAGE_PAR_JOUR` ;
+  - le staff (Gérer le serveur) n'a pas de limite.
+- Les demandes refusées par le filtre de sécurité d'OpenAI reçoivent un message clair.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **🎨 Images IA**, pour décrire une image, choisir le salon et le format, puis la générer et la poster. Un aperçu s'affiche.
+
 ## Mettre le bot en ligne ou hors ligne
 
 Sur le tableau de bord, le bouton **⏸️ Mettre hors ligne** déconnecte le bot de Discord : il apparaît hors ligne et ne répond plus aux commandes. Le site, lui, reste accessible. Le bouton **▶️ Mettre en ligne** le reconnecte.
@@ -408,7 +421,7 @@ panel/sauvegarde-discord.js  envoi et récupération des sauvegardes dans le sal
 panel/restaurer-depuis-discord.js  récupère la dernière sauvegarde au démarrage (disque effacé)
 panel/dms.js             messages privés : envoi, réception et conversations
 panel/public/            la page web (HTML, CSS, JavaScript)
-extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping, /bingo, /quiz, /arewelegit, réponses aux mentions), chargées au démarrage
+extensions/              fonctions ajoutées au bot (/classementvocal, .drop, /hide, règlement, hiérarchie, avis des tickets, rôle soutien, rôle des giveaways, /renew, /lockauto, rôles automatiques, /tempmute, sauvegarde dans Discord, /ping, /bingo, /quiz, /arewelegit, /votefame, /image, réponses aux mentions), chargées au démarrage
 outils/ajouter-panel.js  branche le panneau et les extensions sur une nouvelle version de index.js
 .env.example             modèle du fichier .env
 ```

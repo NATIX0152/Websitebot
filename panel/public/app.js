@@ -1425,6 +1425,35 @@ function fmtDuration(ms) {
 }
 const ACTION_LABEL = { mute: "🔇 mute", kick: "👢 expulsion", ban: "🔨 bannissement" };
 
+/** Carte « Images IA » : générer une image et la poster dans un salon. */
+function imageCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  api(`/api/guilds/${g.id}/image`).then((d) => {
+    if (!d.available) return card.remove();
+    const prompt = h("textarea", { rows: 2, maxlength: 1000, placeholder: "Ex. un chat astronaute sur la Lune, style dessin animé" });
+    const channel = channelSelect(g.channels, null, "— Salon où poster —");
+    const format = h("select", {}, [["carre", "Carré"], ["paysage", "Paysage"], ["portrait", "Portrait"]].map(([v, l]) => h("option", { value: v }, l)));
+    const go = h("button", { class: "btn primary", disabled: !d.enabled }, "🎨 Générer et poster");
+    const preview = h("div", { class: "mt12" });
+    go.addEventListener("click", async () => {
+      if (!channel.value) return toast("Choisis un salon", false);
+      preview.replaceChildren(h("p", { class: "muted" }, "⏳ Génération en cours (jusqu'à une minute)…"));
+      const r = await act(go, () => api(`/api/guilds/${g.id}/image`, { prompt: prompt.value, channelId: channel.value, format: format.value }), "Image postée").catch(() => null);
+      preview.replaceChildren(...(r ? [r.image ? h("img", { src: r.image, alt: prompt.value, class: "ai-preview" }) : null, h("a", { href: r.url, target: "_blank", rel: "noopener" }, "Voir le message sur Discord")].filter(Boolean) : []));
+    });
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "🎨 Images IA"), h("span", { class: `pill ${d.enabled ? "ok" : ""}` }, d.enabled ? `Actif · ${d.model}` : "Clé manquante")),
+      h("p", { class: "muted" }, `Sur Discord : /image description, ou « uhq bot dessine … ». Limites : ${d.perHour} images par heure et par membre, ${d.perDay} par jour pour le serveur (sans limite pour le staff). Chaque image coûte quelques centimes sur le compte OpenAI.`),
+      !d.enabled ? h("p", { class: "warn-text" }, "⚠️ Ajoute OPENAI_API_KEY dans les variables d'environnement de Render.") : null,
+      field("Description", prompt),
+      h("div", { class: "grid two" }, field("Salon", channel), field("Format", format)),
+      h("div", { class: "mt8" }, go),
+      preview,
+    ].filter(Boolean));
+  }).catch(() => card.remove());
+  return card;
+}
+
 /** Carte « Vote de fame » : salon, fréquence, vote en cours, derniers résultats. */
 function fameCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
@@ -2239,7 +2268,7 @@ function tabCommunity(g) {
           : h("p", { class: "muted m0" }, "Personne pour l'instant."));
     };
     api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;

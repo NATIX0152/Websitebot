@@ -922,6 +922,29 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return famePayload(g, ext);
   }, { describe: ({ body }) => (body.action === "lancer" ? "Vote de fame lancé" : body.action === "finir" ? "Vote de fame terminé" : "Vote de fame configuré") });
 
+  /* ---------- Images IA ---------- */
+  const imageExt = () => (extensions || []).find((e) => e.image)?.image;
+  route("GET", "/api/guilds/:id/image", async ({ params }) => {
+    getGuild(params.id);
+    const ext = imageExt();
+    return ext ? { available: true, ...ext.status() } : { available: false };
+  });
+  route("POST", "/api/guilds/:id/image", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = imageExt();
+    if (!ext) throw new HttpError(503, "Extension image absente du bot");
+    const prompt = String(body.prompt || "").trim().slice(0, 1000);
+    if (prompt.length < 3) throw bad("Décris l'image (3 caractères minimum)");
+    const channel = g.channels.cache.get(snowflake(body.channelId, "Salon"));
+    if (!channel) throw bad("Salon introuvable");
+    try {
+      const r = await ext.postTo(channel, prompt, ["carre", "paysage", "portrait"].includes(body.format) ? body.format : "carre");
+      return { ok: true, ...r, ...ext.status() };
+    } catch (err) {
+      throw bad(err.message);
+    }
+  }, { describe: ({ body, guild }) => `Image IA postée dans #${guild?.channels.cache.get(body.channelId)?.name ?? body.channelId} : ${String(body.prompt || "").slice(0, 60)}` });
+
   /* ---------- Règlement & hiérarchie ---------- */
   const extFor = (command) => (extensions || []).find((e) => e.handles?.(command));
   const KINDS = { reglement: "reglementdefinir", hierarchie: "hierarchiedefinir" };
