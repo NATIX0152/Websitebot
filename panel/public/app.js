@@ -1737,6 +1737,43 @@ function pollCard(g) {
   return card;
 }
 
+/** Carte « Bienvenue vocale » : le bot vient dire le message enregistré à chaque arrivée en vocal. */
+function voiceWelcomeCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const send = async (btn, body, msg) => {
+    const r = await act(btn, () => api(`/api/guilds/${g.id}/bienvenue-vocal`, body), msg).catch(() => null);
+    if (r) render(r);
+    return r;
+  };
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const enabled = toggle(d.enabled, (e) => send(null, { enabled: e.target.checked }, e.target.checked ? "Bienvenue vocale activée" : "Bienvenue vocale désactivée"));
+    const delay = h("input", { type: "number", min: 0, max: 1440, value: d.cooldownMin });
+    const delayBtn = h("button", { class: "btn small" }, "Enregistrer");
+    delayBtn.addEventListener("click", () => send(delayBtn, { cooldownMin: Number(delay.value) }, "Délai enregistré"));
+    const testSel = h("select", {}, d.voiceChannels.map((c) => h("option", { value: c.id, selected: c.members > 0 && !d.voiceChannels.slice(0, d.voiceChannels.indexOf(c)).some((x) => x.members > 0) }, `🔊 ${c.name}${c.members ? ` (${c.members})` : ""}`)));
+    const testBtn = h("button", { class: "btn primary" }, "▶️ Jouer maintenant");
+    testBtn.addEventListener("click", () => send(testBtn, { action: "tester", channelId: testSel.value }, "Le bot arrive en vocal"));
+    const ignored = new Set(d.ignored);
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "🔊 Bienvenue vocale"),
+        h("span", { class: `pill ${d.playing ? "brand" : d.enabled && d.ready ? "ok" : "off"}` }, d.playing ? "En train de parler" : !d.ready ? "Audio indisponible" : d.enabled ? "Activée" : "Désactivée")),
+      h("p", { class: "muted" }, "Quand quelqu'un rejoint un salon vocal, le bot le rejoint, joue le message de bienvenue enregistré (tel quel), puis repart. S'il y a plusieurs arrivées, il les fait une par une."),
+      h("div", { class: "row-item" }, h("div", { class: "grow" }, h("div", { class: "bold" }, "Activer"), h("div", { class: "muted small" }, "/bienvenuevocal activer ou desactiver")), enabled),
+      h("div", { class: "grid two mt8" },
+        field("Délai par membre (minutes)", h("div", { class: "vw-inline" }, delay, delayBtn), "Un même membre ne l'entend pas plus d'une fois dans ce délai. 0 = à chaque fois."),
+        field("Tester dans un salon", h("div", { class: "vw-inline" }, testSel, testBtn))),
+      d.voiceChannels.length ? h("details", { class: "mt8" }, h("summary", {}, `Salons ignorés (${ignored.size})`),
+        h("div", { class: "rows" }, d.voiceChannels.map((c) => h("div", { class: "row-item" }, h("div", { class: "grow" }, `🔊 ${c.name}`),
+          toggle(ignored.has(c.id), (e) => { e.target.checked ? ignored.add(c.id) : ignored.delete(c.id); send(null, { ignored: [...ignored] }, e.target.checked ? `${c.name} ignoré` : `${c.name} n'est plus ignoré`); }))))) : null,
+      d.lastError ? h("p", { class: "muted small mt8" }, `⚠️ Dernier problème : ${d.lastError}`) : null,
+      d.history.length ? h("p", { class: "muted small mt8" }, `Dernières lectures : ${d.history.map((x) => `🔊 ${x.channelName} (${fmtDate(x.at)})`).join(" · ")}`) : null,
+    ].filter(Boolean));
+  };
+  api(`/api/guilds/${g.id}/bienvenue-vocal`).then(render).catch(() => card.remove());
+  return card;
+}
+
 /** Carte « Compteur infini » : salon, nombre actuel, règles, classement. */
 function countCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
@@ -2561,7 +2598,7 @@ function tabCommunity(g) {
           : h("p", { class: "muted m0" }, "Personne pour l'instant."));
     };
     api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, pollCard(g)), h("div", { class: "mt14" }, countCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, iaCard()), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, pollCard(g)), h("div", { class: "mt14" }, countCard(g)), h("div", { class: "mt14" }, voiceWelcomeCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, iaCard()), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;

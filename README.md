@@ -243,6 +243,19 @@ Un **tableau de la semaine** (lundi → dimanche) est posté en image dans un sa
 - Les absences terminées depuis plus de 60 jours sont effacées. Tout est dans `data/absences.json`, donc sauvegardé.
 - Sur le site : onglet ℹ️ Infos → carte **🗓️ Absences du staff**, pour le réglage, l'ajout et le retrait d'absences, avec l'aperçu du tableau.
 
+## Bienvenue vocale (/bienvenuevocal)
+
+Quand quelqu'un **rejoint un salon vocal**, le bot le rejoint, joue le message de bienvenue enregistré (`assets/bienvenue-vocal.ogg`, le son d'origine sans modification), puis repart.
+- **Activée par défaut.** `/bienvenuevocal activer` ou `desactiver`.
+- **`/bienvenuevocal delai minutes:5`** : un même membre ne l'entend pas plus d'une fois toutes les 5 minutes, pour éviter le spam en cas de déconnexion et reconnexion. Mets 0 pour le jouer à chaque fois.
+- **`/bienvenuevocal ignorer salon:#vocal`** : rien n'est joué dans ce salon. Refais la commande pour l'enlever. Le salon AFK et les salons de conférence sont toujours ignorés.
+- **`/bienvenuevocal tester [salon]`** : joue le message tout de suite.
+- S'il y a plusieurs arrivées, le bot les fait une par une. Une personne qui arrive pendant le message ne le fait pas rejouer pour les autres.
+- Le bot a besoin des permissions **Se connecter** et **Parler** dans les salons vocaux.
+- Pour changer le message, remplace `assets/bienvenue-vocal.ogg` par un autre fichier en Opus, par exemple : `ffmpeg -i message.mp3 -ac 2 -ar 48000 -c:a libopus assets/bienvenue-vocal.ogg`.
+- Ça utilise `@discordjs/voice`, installé par `npm install` (déjà dans `package.json`).
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **🔊 Bienvenue vocale**, pour l'activation, le délai, les salons ignorés et un bouton « Jouer maintenant ».
+
 ## Compteur infini (/compteur)
 
 Dans un salon, les membres comptent **1, 2, 3…** sans fin.

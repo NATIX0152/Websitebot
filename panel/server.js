@@ -1071,6 +1071,35 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return absPayload(g, ext);
   }, { describe: ({ body }) => ({ ajouter: "Absence ajoutée", retirer: "Absence retirée", rafraichir: "Tableau des absences mis à jour" })[body.action] || "Absences du staff configurées" });
 
+  /* ---------- Bienvenue vocale ---------- */
+  const bvExt = () => (extensions || []).find((e) => e.bienvenueVocal)?.bienvenueVocal;
+  const bvPayload = (g, ext) => ({
+    available: true,
+    ...ext.status(g),
+    voiceChannels: [...g.channels.cache.values()]
+      .filter((c) => c.isVoiceBased?.())
+      .sort((a, b) => a.rawPosition - b.rawPosition)
+      .map((c) => ({ id: c.id, name: c.name, members: c.members.filter((m) => !m.user.bot).size })),
+  });
+  route("GET", "/api/guilds/:id/bienvenue-vocal", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = bvExt();
+    return ext ? bvPayload(g, ext) : { available: false };
+  });
+  route("POST", "/api/guilds/:id/bienvenue-vocal", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = bvExt();
+    if (!ext) throw new HttpError(503, "Extension bienvenue vocale absente du bot");
+    try {
+      if (body.action === "tester") ext.test(g, snowflake(body.channelId));
+      else ext.configure(g, { enabled: body.enabled, cooldownMin: body.cooldownMin, ignored: Array.isArray(body.ignored) ? body.ignored.map(String) : undefined });
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+    return bvPayload(g, ext);
+  }, { describe: ({ body }) => (body.action === "tester" ? "Bienvenue vocale jouée" : "Bienvenue vocale réglée") });
+
   /* ---------- Compteur infini ---------- */
   const countExt = () => (extensions || []).find((e) => e.compteur)?.compteur;
   const countPayload = async (g, ext) => {

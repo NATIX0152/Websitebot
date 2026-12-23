@@ -680,3 +680,6 @@ details > summary:hover { color: var(--text); }
 .poll-label, .poll-num { position: relative; }
 .poll-num { color: var(--muted); white-space: nowrap; }
 .abs-preview img { width: 100%; height: auto; border-radius: 14px; display: block; margin-top: 8px; }
+.vw-inline { display: flex; gap: 8px; align-items: center; }
+.vw-inline input, .vw-inline select { flex: 1 1 auto; min-width: 0; }
+.vw-inline .btn { flex: none; }
