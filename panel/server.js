@@ -922,6 +922,12 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return famePayload(g, ext);
   }, { describe: ({ body }) => (body.action === "lancer" ? "Vote de fame lancé" : body.action === "finir" ? "Vote de fame terminé" : "Vote de fame configuré") });
 
+  /* ---------- Discussion IA ---------- */
+  route("GET", "/api/ia", async () => {
+    const ext = (extensions || []).find((e) => e.ia)?.ia;
+    return ext ? { available: true, ...ext.status() } : { available: false };
+  });
+
   /* ---------- Images IA ---------- */
   const imageExt = () => (extensions || []).find((e) => e.image)?.image;
   route("GET", "/api/guilds/:id/image", async ({ params }) => {

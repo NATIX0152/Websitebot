@@ -1425,6 +1425,26 @@ function fmtDuration(ms) {
 }
 const ACTION_LABEL = { mute: "🔇 mute", kick: "👢 expulsion", ban: "🔨 bannissement" };
 
+/** Carte « Discussion IA » : état des réponses du bot quand on lui parle. */
+function iaCard() {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  api("/api/ia").then((d) => {
+    if (!d.available) return card.remove();
+    const state = !d.enabled ? ["Désactivée", ""] : d.hasKey ? [`Active · ${d.model}`, "ok"] : ["Sans clé (réponse simple)", ""];
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "🤖 Discussion IA"), h("span", { class: `pill ${state[1]}` }, state[0])),
+      h("p", { class: "muted" }, "Le bot répond quand on le mentionne, qu'on écrit « uhq bot » ou qu'on répond à un de ses messages. Avec la clé OpenAI, il répond avec l'IA ; sans clé, il répond « tape /aide ». Limite : une question toutes les 5 s et 30 par heure par membre."),
+      h("div", { class: "grid three" },
+        stat("💬", "Réponses IA depuis le démarrage", fr(d.answered)),
+        stat("⚠️", "Erreurs", fr(d.errors)),
+        stat("🕒", "Dernière réponse", d.lastAt ? fmtDate(d.lastAt, true) : "—")),
+      d.lastError ? h("p", { class: "warn-text small mt8" }, `Dernière erreur : ${d.lastError}`) : null,
+      !d.hasKey && d.enabled ? h("p", { class: "warn-text small mt8" }, "⚠️ Ajoute OPENAI_API_KEY dans les variables d'environnement de Render pour activer l'IA.") : null,
+    ].filter(Boolean));
+  }).catch(() => card.remove());
+  return card;
+}
+
 /** Carte « Images IA » : générer une image et la poster dans un salon. */
 function imageCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
@@ -2268,7 +2288,7 @@ function tabCommunity(g) {
           : h("p", { class: "muted m0" }, "Personne pour l'instant."));
     };
     api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, iaCard()), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;

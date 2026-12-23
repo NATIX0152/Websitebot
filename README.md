@@ -208,6 +208,7 @@ Quand on **mentionne le bot** (@uhq bot), qu'on écrit **« uhq bot »** dans un
 - Limites : une question toutes les 5 secondes et 30 par heure par membre. Il ne mentionne jamais @everyone ni @here. Il ne répond pas pendant un bingo ou un quiz.
 - `OPENAI_MODEL` change le modèle (gpt-4o-mini par défaut). `IA_DESACTIVEE=1` coupe la fonction.
 - **Ne mets jamais la clé dans le code** ni dans un message : uniquement dans les variables d'environnement de Render.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **🤖 Discussion IA**, qui montre si l'IA est active, le modèle, le nombre de réponses, les erreurs et la dernière erreur.
 
 ## Images IA (/image)
 
