@@ -79998,7 +79998,7 @@ var require_statusvoice = __commonJS({
       if (!cfg.channelId) return;
       const channel = guild.channels.cache.get(cfg.channelId);
       if (!channel) return setConfig(guild.id, { channelId: null });
-      if (guild.members.me.voice.channelId !== channel.id) joinVoice(guild, channel.id);
+      if (guild.members.me.voice.channelId !== channel.id && !globalThis.__vocalOccupe?.(guild.id)) joinVoice(guild, channel.id);
       await rename(channel, nameFor(cfg, true), 15e3);
     }
     async function setOffline(guild) {

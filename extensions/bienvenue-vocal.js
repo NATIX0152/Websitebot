@@ -15,13 +15,15 @@ const path = require("path");
 
 const AUDIO = path.join(__dirname, "..", "assets", "bienvenue-vocal.ogg");
 
-module.exports = function bienvenueVocal({ client, discord, dataDir, logger }) {
+module.exports = function bienvenueVocal({ client, discord, dataDir, store }) {
   let voice;
   try {
     voice = require("@discordjs/voice");
   } catch (err) {
-    console.warn(`[Bienvenue vocale] @discordjs/voice manquant (npm install) : ${err.message}`);
+    console.warn(`[Bienvenue vocale] ❌ @discordjs/voice manquant : la Build Command de Render doit être « npm install » (${err.message})`);
   }
+  if (voice && !fs.existsSync(AUDIO)) console.warn(`[Bienvenue vocale] ❌ fichier audio introuvable : ${AUDIO}`);
+  else if (voice) console.log("[Bienvenue vocale] ✅ prête (bibliothèque vocale et fichier audio trouvés)");
   const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, Events } = discord;
   const FILE = path.join(dataDir, "bienvenue-vocal.json");
   let data = {};
@@ -37,9 +39,26 @@ module.exports = function bienvenueVocal({ client, discord, dataDir, logger }) {
   const cfg = (guildId) => (data[guildId] ??= { enabled: true, cooldownMin: 5, ignored: [] });
 
   const lastHeard = new Map(); // `${guildId}:${userId}` → horodatage
+  // Échec : on oublie les arrivées récentes pour que le prochain essai ne soit pas bloqué par le délai
+  const forgetRecent = (guildId) => {
+    const limit = Date.now() - 3 * 60e3;
+    for (const [k, t] of lastHeard) if (k.startsWith(`${guildId}:`) && t > limit) lastHeard.delete(k);
+  };
   const queues = new Map(); // guildId → { channels: [channelId], running }
   const history = []; // dernières lectures, pour le site
   let lastError = null;
+  // Pendant la bienvenue, le statut vocal (/statut) ne reprend pas le bot
+  globalThis.__vocalOccupe = (guildId) => Boolean(queues.get(guildId)?.running);
+
+  /** Salon de /statut, où le bot reste connecté pour montrer qu'il est en ligne. */
+  const statusChannelOf = (guild) => {
+    try {
+      const id = store?.get?.(guild.id)?.statusVoice?.channelId;
+      return id && guild.channels.cache.get(id)?.isVoiceBased?.() ? id : null;
+    } catch {
+      return null;
+    }
+  };
 
   /* ------------------------------------------------------------ lecture */
   function canPlayIn(channel) {
@@ -78,8 +97,11 @@ module.exports = function bienvenueVocal({ client, discord, dataDir, logger }) {
         const why = canPlayIn(channel);
         if (why) {
           lastError = `${channel.name} : ${why}`;
+          console.warn(`[Bienvenue vocale] ❌ ${lastError}`);
+          forgetRecent(guild.id);
           continue;
         }
+        console.log(`[Bienvenue vocale] 🔊 je rejoins « ${channel.name} » pour dire la bienvenue`);
         try {
           if (connectedTo !== channelId) {
             connection?.destroy();
@@ -88,12 +110,15 @@ module.exports = function bienvenueVocal({ client, discord, dataDir, logger }) {
             await voice.entersState(connection, voice.VoiceConnectionStatus.Ready, 20e3);
           }
           await playOnce(connection);
+          console.log(`[Bienvenue vocale] ✅ message joué dans « ${channel.name} »`);
+          lastError = null;
           history.unshift({ guildId: guild.id, channelId, channelName: channel.name, at: Date.now() });
           history.length = Math.min(history.length, 30);
         } catch (err) {
           const msg = err?.name === "AbortError" || /aborted/i.test(String(err?.message)) ? "connexion vocale impossible (Discord n'a pas répondu à temps)" : err.message || String(err);
           lastError = `${channel.name} : ${msg}`;
-          console.warn(`[Bienvenue vocale] ${lastError}`);
+          console.warn(`[Bienvenue vocale] ❌ ${lastError}`);
+          forgetRecent(guild.id);
           connection?.destroy();
           connection = null;
           connectedTo = null;
@@ -105,6 +130,13 @@ module.exports = function bienvenueVocal({ client, discord, dataDir, logger }) {
       } catch {}
       q.running = false;
       q.current = null;
+      // Retour dans le salon de statut s'il y en a un (comme /statut le fait)
+      const home = statusChannelOf(guild);
+      if (home && !q.channels.length) {
+        setTimeout(() => {
+          if (!q.running && guild.members.me?.voice?.channelId !== home) guild.shard?.send({ op: 4, d: { guild_id: guild.id, channel_id: home, self_mute: true, self_deaf: true } });
+        }, 1500);
+      }
       if (q.channels.length) runQueue(guild);
     }
   }
@@ -137,6 +169,7 @@ module.exports = function bienvenueVocal({ client, discord, dataDir, logger }) {
       enqueue(guild, channelId);
     } catch (err) {
       lastError = err.message;
+      console.warn(`[Bienvenue vocale] ❌ ${err.message}`);
     }
   });
 

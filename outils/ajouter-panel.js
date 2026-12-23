@@ -124,6 +124,12 @@ const GUARDS = [
     '      if (store.isTrusted(message.guild, message.author.id)) return;\n      if (globalThis.__bingoSalons?.has(message.channelId)) return;\n      const key = `${message.guild.id}:${message.author.id}`;\n      const now = Date.now();\n      const text = normalize(message.content',
     "anti-spam → salons de bingo",
   ],
+  // Statut vocal : ne pas reprendre le bot pendant qu'il dit la bienvenue vocale ailleurs
+  [
+    "      if (guild.members.me.voice.channelId !== channel.id) joinVoice(guild, channel.id);\n      await rename(channel, nameFor(cfg, true), 15e3);",
+    "      if (guild.members.me.voice.channelId !== channel.id && !globalThis.__vocalOccupe?.(guild.id)) joinVoice(guild, channel.id);\n      await rename(channel, nameFor(cfg, true), 15e3);",
+    "statut vocal → pause pendant la bienvenue vocale",
+  ],
 ];
 
 function replaceOnce(search, replacement, label) {
