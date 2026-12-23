@@ -203,6 +203,14 @@ Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne
 
 Sur le site : onglet 🎉 Giveaways & tickets → **Terminés** → bouton **🔎 Check** sur chaque giveaway, avec un bouton « Actualiser ».
 
+## Invitations : /addinvite et /resetinvit (admins)
+
+- **`/addinvite nombre:5 membre:@x`** ou **`/addinvite nombre:5 role:@Rôle`** ajoute des invitations **bonus** à un membre, ou à tous les membres d'un rôle. Un nombre négatif en retire.
+- **`/resetinvit membre:@x`** ou **`/resetinvit role:@Rôle`** remet leurs invitations à **0**, bonus compris. Les arrivées restent dans l'historique (« invité par »), mais ne comptent plus.
+- Les invitations valides sont calculées ainsi : arrivées − départs − comptes récents + bonus. **`/invite`** affiche le bonus.
+- Tout est enregistré dans `data/invites.json`, donc sauvegardé avec le reste.
+- Sur le site : onglet ℹ️ Infos → carte **📨 Invitations**, avec le classement, un membre ou un rôle, « Ajouter » et « Remettre à 0 ».
+
 ## Compteur infini (/compteur)
 
 Dans un salon, les membres comptent **1, 2, 3…** sans fin.

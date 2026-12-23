@@ -962,6 +962,33 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return { results: await Promise.all(results.map(async (r) => ({ ...r, user: await userInfo(r.userId) }))) };
   });
 
+  /* ---------- Invitations (classement, remise à zéro, bonus) ---------- */
+  const invExt = () => (extensions || []).find((e) => e.invitations)?.invitations;
+  const invPayload = async (g, ext) => ({
+    available: true,
+    top: await Promise.all(ext.top(g).map(async (x) => ({ ...x, user: await userInfo(x.id) }))),
+  });
+  route("GET", "/api/guilds/:id/invitations", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = invExt();
+    return ext ? invPayload(g, ext) : { available: false };
+  });
+  route("POST", "/api/guilds/:id/invitations", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = invExt();
+    if (!ext) throw new HttpError(503, "Extension invitations absente du bot");
+    const target = { userId: body.userId ? snowflake(body.userId) : null, roleId: body.roleId ? snowflake(body.roleId) : null };
+    if (!target.userId && !target.roleId) throw bad("Choisis un membre ou un rôle");
+    try {
+      if (body.action === "reset") await ext.reset(g, target);
+      else if (body.action === "add") await ext.add(g, target, Number(body.amount));
+      else throw new Error("Action inconnue");
+    } catch (err) {
+      throw bad(err.message);
+    }
+    return invPayload(g, ext);
+  }, { describe: ({ body }) => (body.action === "reset" ? "Invitations remises à zéro" : `Invitations bonus : ${body.amount}`) });
+
   /* ---------- Compteur infini ---------- */
   const countExt = () => (extensions || []).find((e) => e.compteur)?.compteur;
   const countPayload = async (g, ext) => {

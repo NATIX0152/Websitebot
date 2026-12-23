@@ -572,6 +572,7 @@ function tabInfos(g) {
           "Quitter"
         ))
     ),
+    h("div", { class: "mt14" }, invitesCard(g)),
     h("div", { class: "mt14" }, emojisCard(g)),
   ];
 }
@@ -687,6 +688,53 @@ function tabWelcome(g, reload) {
 
 /* Rôles donnés automatiquement à chaque arrivée (/autorole) */
 /** Carte « Emojis du serveur » : tout supprimer (copie gardée) ou remettre. */
+/** Carte « Invitations » : classement, remise à zéro et invitations bonus (membre ou rôle). */
+function invitesCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const picker = memberPicker(g);
+    const role = h("select", {}, h("option", { value: "" }, "— ou tous les membres d'un rôle —"), g.roles.filter((r) => !r.managed).map((r) => h("option", { value: r.id }, `@${r.name}`)));
+    const amount = h("input", { type: "number", value: "5", step: "1" });
+    const target = () => {
+      const userId = picker.get();
+      if (userId && role.value) return toast("Choisis un membre OU un rôle, pas les deux", false), null;
+      if (!userId && !role.value) return toast("Choisis un membre ou un rôle", false), null;
+      return { userId, roleId: role.value || null, who: userId ? "ce membre" : `tous les membres de @${g.roles.find((r) => r.id === role.value)?.name}` };
+    };
+    const send = async (btn, body, msg) => {
+      const r = await act(btn, () => api(`/api/guilds/${g.id}/invitations`, body), msg).catch(() => null);
+      if (r) render(r);
+    };
+    const addBtn = h("button", { class: "btn primary" }, "🎁 Ajouter");
+    addBtn.addEventListener("click", () => {
+      const t = target();
+      const n = Number(amount.value);
+      if (!t) return;
+      if (!Number.isInteger(n) || !n) return toast("Nombre invalide", false);
+      send(addBtn, { action: "add", userId: t.userId, roleId: t.roleId, amount: n }, n > 0 ? `+${n} invitation(s)` : `${n} invitation(s)`);
+    });
+    const resetBtn = h("button", { class: "btn danger" }, "♻️ Remettre à 0");
+    resetBtn.addEventListener("click", () => {
+      const t = target();
+      if (t && confirm(`Remettre à 0 les invitations de ${t.who} ?`)) send(resetBtn, { action: "reset", userId: t.userId, roleId: t.roleId }, "Invitations remises à 0");
+    });
+    const medals = ["🥇", "🥈", "🥉"];
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "📨 Invitations")),
+      h("p", { class: "muted" }, "Classement des invitations valides (arrivées − départs − comptes récents + bonus). Sur Discord : /invite, /addinvite et /resetinvit (admins)."),
+      h("div", { class: "grid two" }, field("Membre", picker.el), field("Rôle", role)),
+      h("div", { class: "grid two mt8" }, field("Nombre d'invitations", amount, "Négatif pour en retirer."), h("div", { class: "inv-actions" }, addBtn, resetBtn)),
+      d.top.length ? h("div", { class: "rows mt14" }, d.top.map((x, i) => h("div", { class: "row-item" },
+        h("div", { class: "num" }, medals[i] ?? String(i + 1)), avatar(x.user.avatar, "avatar sm"),
+        h("div", { class: "grow" }, h("div", { class: "bold" }, x.user.name),
+          h("div", { class: "muted small" }, `${plural(x.valid, "invitation")}${x.bonus ? ` (dont ${x.bonus > 0 ? "+" : ""}${x.bonus} bonus)` : ""} · ${x.left} partis · ${x.fake} récents`))))) : h("p", { class: "muted mt14" }, "Aucune invitation enregistrée pour l'instant."),
+    ].filter(Boolean));
+  };
+  api(`/api/guilds/${g.id}/invitations`).then(render).catch(() => card.remove());
+  return card;
+}
+
 function emojisCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
   const load = () => api(`/api/guilds/${g.id}/emojis`).then(render).catch(() => card.remove());

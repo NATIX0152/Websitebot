@@ -91,6 +91,22 @@ const GUARDS = [
     '    module2.exports = { definitions: [definition], handles, handle, isButton, handleComponent, onChannelDelete, openTicketFor };',
     "tickets → export",
   ],
+  // /resetinvit et /addinvite (extensions/invitations.js) : invitations remises à zéro et bonus
+  [
+    '    function statsOf(guildId, inviterId) {\n      const list = Object.entries(joinsOf(guildId)).filter(([id, e]) => e.inviterId === inviterId && id !== inviterId);\n      const total = list.length;\n      const left = list.filter(([, e]) => e.left).length;\n      const fake = list.filter(([, e]) => !e.left && e.fake).length;\n      return { total, left, fake, valid: total - left - fake, list };\n    }\n',
+    '    function statsOf(guildId, inviterId) {\n      const list = Object.entries(joinsOf(guildId)).filter(([id, e]) => e.inviterId === inviterId && id !== inviterId && !e.reset);\n      const total = list.length;\n      const left = list.filter(([, e]) => e.left).length;\n      const fake = list.filter(([, e]) => !e.left && e.fake).length;\n      const bonus = (data[guildId] ??= { joins: {} }).bonus?.[inviterId] ?? 0;\n      return { total, left, fake, bonus, valid: total - left - fake + bonus, list };\n    }\n    // Remet à zéro les invitations de ces membres (les arrivées restent dans l\'historique, mais ne comptent plus)\n    function resetInvites(guildId, inviterIds) {\n      const ids = new Set(inviterIds);\n      const g = (data[guildId] ??= { joins: {} });\n      let count = 0;\n      for (const e of Object.values(g.joins)) if (ids.has(e.inviterId) && !e.reset) {\n        e.reset = true;\n        count++;\n      }\n      for (const id of ids) if (g.bonus) delete g.bonus[id];\n      save();\n      return count;\n    }\n    // Ajoute (ou retire, si négatif) des invitations bonus\n    function addBonus(guildId, inviterIds, amount) {\n      const g = (data[guildId] ??= { joins: {} });\n      g.bonus ??= {};\n      for (const id of new Set(inviterIds)) {\n        g.bonus[id] = (g.bonus[id] ?? 0) + amount;\n        if (!g.bonus[id]) delete g.bonus[id];\n      }\n      save();\n    }\n    // Tous les membres qui ont des invitations (pour le classement)\n    function allInviters(guildId) {\n      const g = data[guildId] ?? { joins: {} };\n      const ids = new Set([...Object.values(g.joins).filter((e) => e.inviterId && !e.reset).map((e) => e.inviterId), ...Object.keys(g.bonus ?? {})]);\n      return [...ids].map((id) => ({ id, ...statsOf(guildId, id), list: void 0 }));\n    }\n',
+    "invitations → reset et bonus",
+  ],
+  [
+    '      onMemberLeave,\n      statsOf,\n      _flush: () => {',
+    '      onMemberLeave,\n      statsOf,\n      resetInvites,\n      addBonus,\n      allInviters,\n      _flush: () => {',
+    "invitations → export",
+  ],
+  [
+    '          value: `**${stats.valid}** valides\n✅ ${stats.total} au total · 🚪 ${stats.left} partis · ⚠️ ${stats.fake} comptes récents`,',
+    '          value: `**${stats.valid}** valides\n✅ ${stats.total} au total · 🚪 ${stats.left} partis · ⚠️ ${stats.fake} comptes récents${stats.bonus ? ` · 🎁 ${stats.bonus > 0 ? "+" : ""}${stats.bonus} bonus` : ""}`,',
+    "invitations → bonus dans /invite",
+  ],
   // Bingo : pendant une partie, les nombres envoyés vite ne sont pas du spam
   [
     '      if (store.isTrusted(message.guild, message.author.id)) return;\n      const key = `${message.guild.id}:${message.author.id}`;\n      const now = Date.now();\n      const text = normalize(message.content',
@@ -184,6 +200,7 @@ var extensions = [];
         logger: require_logger(),
         store: require_store(),
         tickets: require_tickets(),
+        invites: require_invites(),
         dataDir: require_paths().DATA_DIR
       });
       extensions.push(ext);

@@ -668,3 +668,5 @@ details > summary:hover { color: var(--text); }
 .check-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .check-row { align-items: flex-start; }
 .pill.nodot::before { display: none; }
+.inv-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; padding-top: 24px; }
+@media (max-width: 700px) { .inv-actions { padding-top: 0; } }

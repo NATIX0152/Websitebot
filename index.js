@@ -79834,11 +79834,41 @@ var require_invites = __commonJS({
       });
     }
     function statsOf(guildId, inviterId) {
-      const list = Object.entries(joinsOf(guildId)).filter(([id, e]) => e.inviterId === inviterId && id !== inviterId);
+      const list = Object.entries(joinsOf(guildId)).filter(([id, e]) => e.inviterId === inviterId && id !== inviterId && !e.reset);
       const total = list.length;
       const left = list.filter(([, e]) => e.left).length;
       const fake = list.filter(([, e]) => !e.left && e.fake).length;
-      return { total, left, fake, valid: total - left - fake, list };
+      const bonus = (data[guildId] ??= { joins: {} }).bonus?.[inviterId] ?? 0;
+      return { total, left, fake, bonus, valid: total - left - fake + bonus, list };
+    }
+    // Remet à zéro les invitations de ces membres (les arrivées restent dans l'historique, mais ne comptent plus)
+    function resetInvites(guildId, inviterIds) {
+      const ids = new Set(inviterIds);
+      const g = (data[guildId] ??= { joins: {} });
+      let count = 0;
+      for (const e of Object.values(g.joins)) if (ids.has(e.inviterId) && !e.reset) {
+        e.reset = true;
+        count++;
+      }
+      for (const id of ids) if (g.bonus) delete g.bonus[id];
+      save();
+      return count;
+    }
+    // Ajoute (ou retire, si négatif) des invitations bonus
+    function addBonus(guildId, inviterIds, amount) {
+      const g = (data[guildId] ??= { joins: {} });
+      g.bonus ??= {};
+      for (const id of new Set(inviterIds)) {
+        g.bonus[id] = (g.bonus[id] ?? 0) + amount;
+        if (!g.bonus[id]) delete g.bonus[id];
+      }
+      save();
+    }
+    // Tous les membres qui ont des invitations (pour le classement)
+    function allInviters(guildId) {
+      const g = data[guildId] ?? { joins: {} };
+      const ids = new Set([...Object.values(g.joins).filter((e) => e.inviterId && !e.reset).map((e) => e.inviterId), ...Object.keys(g.bonus ?? {})]);
+      return [...ids].map((id) => ({ id, ...statsOf(guildId, id), list: void 0 }));
     }
     var definition = new SlashCommandBuilder().setName("invite").setDescription("Toutes les infos d'un membre : invitations, compte, rôles…").setDMPermission(false).addUserOption((o) => o.setName("membre").setDescription("Membre (défaut : toi)")).toJSON();
     var ts = (ms, f = "f") => `<t:${Math.floor(ms / 1e3)}:${f}>`;
@@ -79869,7 +79899,7 @@ ${ts(member.joinedTimestamp, "R")}` : "n'est plus sur le serveur",
         {
           name: "📨 Invitations",
           value: `**${stats.valid}** valides
-✅ ${stats.total} au total · 🚪 ${stats.left} partis · ⚠️ ${stats.fake} comptes récents`,
+✅ ${stats.total} au total · 🚪 ${stats.left} partis · ⚠️ ${stats.fake} comptes récents${stats.bonus ? ` · 🎁 ${stats.bonus > 0 ? "+" : ""}${stats.bonus} bonus` : ""}`,
           inline: true
         },
         {
@@ -79903,6 +79933,9 @@ ${ts(member.joinedTimestamp, "R")}` : "n'est plus sur le serveur",
       onMemberJoin,
       onMemberLeave,
       statsOf,
+      resetInvites,
+      addBonus,
+      allInviters,
       _flush: () => {
         if (timer) {
           clearTimeout(timer);
@@ -82350,6 +82383,7 @@ var extensions = [];
         logger: require_logger(),
         store: require_store(),
         tickets: require_tickets(),
+        invites: require_invites(),
         dataDir: require_paths().DATA_DIR
       });
       extensions.push(ext);
