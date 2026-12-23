@@ -59,9 +59,26 @@ module.exports = function compteur({ client, discord, dataDir, logger }) {
     return Number(t.replace(/[ \u202f\u00a0.]/g, ""));
   }
 
-  async function warn(message, text) {
-    const m = await message.channel.send({ content: text, allowedMentions: { users: [message.author.id] } }).catch(() => null);
-    if (m) setTimeout(() => m.delete().catch(() => {}), ERROR_TTL).unref?.();
+  /** Supprime un message du salon ; renvoie null si c'est fait, sinon la raison en français. */
+  let lastDeleteError = null;
+  async function remove(message) {
+    try {
+      await message.delete();
+      return null;
+    } catch (err) {
+      if (err.code === 10008) return null; // déjà supprimé
+      const why = err.code === 50013 ? "il me manque la permission « Gérer les messages » dans ce salon" : `Discord a refusé (${err.code ?? err.status ?? err.message})`;
+      if (lastDeleteError !== why) console.error(`🔢 Compteur : suppression impossible dans #${message.channel?.name} : ${why}`);
+      lastDeleteError = why;
+      return why;
+    }
+  }
+  /** Supprime le message, puis prévient la personne (message effacé après 5 s). */
+  async function reject(message, text) {
+    const why = await remove(message);
+    const content = why ? `${text}\n⚠️ Je n'ai pas pu supprimer ton message : ${why}.` : text;
+    const m = await message.channel.send({ content, allowedMentions: { users: [message.author.id] } }).catch(() => null);
+    if (m) setTimeout(() => m.delete().catch(() => {}), why ? ERROR_TTL * 3 : ERROR_TTL).unref?.();
   }
 
   client.on(Events.MessageCreate, (message) => {
@@ -69,22 +86,20 @@ module.exports = function compteur({ client, discord, dataDir, logger }) {
     if (message.author.id === client.user?.id) return;
     const c = cfg(message.guild.id);
     if (!c.enabled || c.channelId !== message.channelId) return;
-    if (message.author.bot || message.webhookId || message.system) return void message.delete().catch(() => {});
+    if (message.author.bot || message.webhookId || message.system) return void remove(message);
     const n = parseNumber(message.content);
     // Pas un nombre (texte, image, sticker…) : supprimé sans bruit
-    if (n === null || message.attachments.size || message.stickers?.size) return void message.delete().catch(() => {});
+    if (n === null || message.attachments.size || message.stickers?.size) return void remove(message);
     const expected = c.current + 1;
     if (!c.allowTwice && c.lastUserId === message.author.id) {
-      message.delete().catch(() => {});
       c.errors[message.author.id] = (c.errors[message.author.id] || 0) + 1;
       saveSoon();
-      return void warn(message, `❌ ${message.author}, tu ne peux pas compter **deux fois de suite** ! Laisse quelqu'un d'autre écrire **${fmt(expected)}**.`);
+      return void reject(message, `❌ ${message.author}, tu ne peux pas compter **deux fois de suite** ! Laisse quelqu'un d'autre écrire **${fmt(expected)}**.`);
     }
     if (n !== expected) {
-      message.delete().catch(() => {});
       c.errors[message.author.id] = (c.errors[message.author.id] || 0) + 1;
       saveSoon();
-      return void warn(message, `❌ ${message.author}, tu t'es trompé ! Le prochain nombre est **${fmt(expected)}**.`);
+      return void reject(message, `❌ ${message.author}, tu t'es trompé ! Le prochain nombre est **${fmt(expected)}**.`);
     }
     // Bon nombre (mis à jour tout de suite : deux messages en même temps ne peuvent pas valider le même nombre)
     c.current = n;
@@ -163,6 +178,7 @@ module.exports = function compteur({ client, discord, dataDir, logger }) {
       allowTwice: c.allowTwice,
       lastUserId: c.lastUserId,
       canDelete: !!ch && !!ch.permissionsFor(me)?.has(PermissionFlagsBits.ManageMessages),
+      lastDeleteError,
       totalErrors: Object.values(c.errors).reduce((a, b) => a + b, 0),
       leaderboard: leaderboard(guild.id),
     };
