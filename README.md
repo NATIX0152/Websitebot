@@ -231,6 +231,17 @@ Sur le site : onglet 🎉 Giveaways & tickets → **Terminés** → bouton **�
 - Les sondages en cours sont enregistrés dans `data/sondages.json` : ils **reprennent après un redémarrage** ou une mise à jour.
 - Sur le site : onglet 🎉 Giveaways & tickets → carte **📊 Sondages**, pour créer un sondage, suivre les résultats en direct, le terminer et voir l'historique.
 
+## Absences du staff (/absence)
+
+Un **tableau de la semaine** (lundi → dimanche) est posté en image dans un salon choisi. Chaque membre du staff est **Présent** chaque jour, sauf s'il a signalé une absence. Le jour actuel est surligné.
+- Le tableau prend **les couleurs d'une photo de profil**, celle du propriétaire par défaut, et l'affiche en en-tête.
+- Il est mis à jour à chaque absence, chaque jour, et à chaque nouvelle semaine. C'est toujours le même message, modifié.
+- **`/absence config salon:#absences role:@Staff [photo:@membre]`** (admin) : le salon, le rôle du staff, et la photo dont le tableau prend les couleurs. Sans rôle, le staff est formé de ceux qui peuvent gérer les messages.
+- **`/absence ajouter debut:jeudi fin:samedi raison:Vacances`** (staff) : les dates acceptées sont `lundi`…`dimanche` (le prochain), `aujourd'hui`, `demain`, `24/12` ou `24/12/2026`. Un admin peut ajouter l'absence d'un autre avec `membre`.
+- **`/absence retirer [date]`** retire ses absences à venir, ou celle qui couvre cette date. **`/absence voir`** les liste.
+- Les absences terminées depuis plus de 60 jours sont effacées. Tout est dans `data/absences.json`, donc sauvegardé.
+- Sur le site : onglet ℹ️ Infos → carte **🗓️ Absences du staff**, pour le réglage, l'ajout et le retrait d'absences, avec l'aperçu du tableau.
+
 ## Compteur infini (/compteur)
 
 Dans un salon, les membres comptent **1, 2, 3…** sans fin.

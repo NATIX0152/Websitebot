@@ -679,3 +679,4 @@ details > summary:hover { color: var(--text); }
 .poll-bar.win .poll-fill { background: rgba(46, 204, 113, .22); }
 .poll-label, .poll-num { position: relative; }
 .poll-num { color: var(--muted); white-space: nowrap; }
+.abs-preview img { width: 100%; height: auto; border-radius: 14px; display: block; margin-top: 8px; }

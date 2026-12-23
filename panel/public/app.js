@@ -573,6 +573,7 @@ function tabInfos(g) {
         ))
     ),
     h("div", { class: "mt14" }, invitesCard(g)),
+    h("div", { class: "mt14" }, absencesCard(g)),
     h("div", { class: "mt14" }, emojisCard(g)),
   ];
 }
@@ -688,6 +689,62 @@ function tabWelcome(g, reload) {
 
 /* Rôles donnés automatiquement à chaque arrivée (/autorole) */
 /** Carte « Emojis du serveur » : tout supprimer (copie gardée) ou remettre. */
+/** Carte « Absences du staff » : salon, rôle, photo du thème, absences à venir, aperçu du tableau. */
+function absencesCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const DAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+  const fd = (s) => s.split("-").reverse().slice(0, 2).join("/");
+  const send = async (btn, body, msg) => {
+    const r = await act(btn, () => api(`/api/guilds/${g.id}/absences`, body), msg).catch(() => null);
+    if (r) render(r);
+  };
+  const preview = h("div", { class: "abs-preview muted small" }, "Aperçu en cours…");
+  const loadPreview = () => api(`/api/guilds/${g.id}/absences/apercu`).then((r) => preview.replaceChildren(h("img", { src: r.image, alt: "Tableau des absences" }))).catch((e) => preview.replaceChildren(e.message));
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const channel = channelSelect(g.channels, d.channelId, "— Salon du tableau —");
+    const role = h("select", {}, h("option", { value: "" }, "Ceux qui peuvent gérer les messages"), g.roles.filter((r) => !r.managed).map((r) => h("option", { value: r.id, selected: r.id === d.roleId }, `@${r.name}`)));
+    const themePicker = memberPicker(g);
+    const saveBtn = h("button", { class: "btn primary" }, "💾 Enregistrer et publier");
+    saveBtn.addEventListener("click", () => {
+      if (!channel.value) return toast("Choisis un salon", false);
+      send(saveBtn, { channelId: channel.value, roleId: role.value, ...(themePicker.get() ? { themeUserId: themePicker.get() } : {}) }, "Tableau publié").then(loadPreview);
+    });
+    const who = memberPicker(g);
+    const from = h("input", { placeholder: "lundi, demain, 24/12…" });
+    const to = h("input", { placeholder: "(facultatif) mercredi, 26/12…" });
+    const reason = h("input", { placeholder: "(facultatif) raison", maxlength: 120 });
+    const addBtn = h("button", { class: "btn" }, "➕ Ajouter l'absence");
+    addBtn.addEventListener("click", () => {
+      if (!who.get()) return toast("Choisis le membre du staff", false);
+      if (!from.value.trim()) return toast("Indique le premier jour", false);
+      send(addBtn, { action: "ajouter", userId: who.get(), from: from.value, to: to.value, reason: reason.value }, "Absence ajoutée").then(loadPreview);
+    });
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "🗓️ Absences du staff"),
+        h("span", { class: `pill ${d.channelId ? "ok" : ""}` }, d.channelId ? "Tableau actif" : "Pas encore réglé")),
+      h("p", { class: "muted" }, "Un tableau de la semaine (lundi → dimanche) dans le salon choisi, aux couleurs d'une photo de profil. Le staff signale ses absences avec /absence ajouter ; sans absence, il est compté présent. Le tableau se met à jour à chaque absence et chaque jour."),
+      h("div", { class: "grid two" }, field("Salon du tableau", channel), field("Rôle du staff", role)),
+      field("Photo de profil pour les couleurs", themePicker.el, d.themeUserId ? "Une photo est déjà choisie ; laisse vide pour la garder." : "Par défaut : celle du propriétaire du serveur."),
+      h("div", { class: "mt8" }, saveBtn),
+      h("h3", { class: "mt14" }, "Ajouter une absence"),
+      h("div", { class: "grid two" }, field("Membre du staff", who.el), field("Raison", reason)),
+      h("div", { class: "grid two" }, field("Premier jour", from), field("Dernier jour", to)),
+      h("div", { class: "mt8" }, addBtn),
+      h("h3", { class: "mt14" }, `Absences prévues (${d.absences.length})`),
+      d.absences.length ? h("div", { class: "rows" }, d.absences.map((a) => h("div", { class: "row-item" },
+        avatar(a.user?.avatar, "avatar sm"),
+        h("div", { class: "grow" }, h("div", { class: "bold" }, a.user?.name ?? a.userId),
+          h("div", { class: "muted small" }, `${a.from === a.to ? `${DAYS[(new Date(`${a.from}T12:00:00Z`).getUTCDay() + 6) % 7]} ${fd(a.from)}` : `du ${fd(a.from)} au ${fd(a.to)}`}${a.reason ? ` · ${a.reason}` : ""}`)),
+        h("button", { class: "btn small ghost", onclick: (e) => confirm("Retirer cette absence ?") && send(e.currentTarget, { action: "retirer", id: a.id }, "Absence retirée").then(loadPreview) }, "Retirer")))) : h("p", { class: "muted" }, "Aucune absence prévue : tout le staff est présent ✅"),
+      h("div", { class: "card-head mt14" }, h("h3", { class: "m0" }, "Aperçu du tableau"), h("button", { class: "btn small ghost", onclick: () => { preview.replaceChildren("Aperçu en cours…"); loadPreview(); } }, "🔄 Actualiser")),
+      preview,
+    ].filter(Boolean));
+  };
+  api(`/api/guilds/${g.id}/absences`).then((d) => { render(d); if (d.available) loadPreview(); }).catch(() => card.remove());
+  return card;
+}
+
 /** Carte « Invitations » : classement, remise à zéro et invitations bonus (membre ou rôle). */
 function invitesCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));

@@ -1017,6 +1017,46 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return { available: true, polls: ext.list(g.id) };
   }, { describe: ({ body }) => (body.action === "terminer" ? "Sondage terminé" : `Sondage lancé : ${String(body.question || "").slice(0, 80)}`) });
 
+  /* ---------- Absences du staff ---------- */
+  const absExt = () => (extensions || []).find((e) => e.absences)?.absences;
+  const absPayload = async (g, ext) => {
+    const s = ext.status(g);
+    const ids = [...new Set(s.absences.map((a) => a.userId))];
+    const users = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await userInfo(id)])));
+    return { available: true, ...s, absences: s.absences.map((a) => ({ ...a, user: users[a.userId] })) };
+  };
+  route("GET", "/api/guilds/:id/absences", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = absExt();
+    return ext ? absPayload(g, ext) : { available: false };
+  });
+  route("GET", "/api/guilds/:id/absences/apercu", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = absExt();
+    if (!ext) throw new HttpError(503, "Extension absences absente du bot");
+    const png = await ext.render(g);
+    if (!png) throw new HttpError(503, "Dessin indisponible");
+    return { image: `data:image/png;base64,${png.toString("base64")}` };
+  });
+  route("POST", "/api/guilds/:id/absences", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = absExt();
+    if (!ext) throw new HttpError(503, "Extension absences absente du bot");
+    try {
+      if (body.action === "ajouter") ext.add(g, { userId: snowflake(body.userId), from: body.from, to: body.to || null, reason: body.reason });
+      else if (body.action === "retirer") ext.remove(g, { id: String(body.id || "") });
+      else if (body.action === "rafraichir") await ext.refresh(g);
+      else {
+        ext.configure(g, { channelId: body.channelId ?? undefined, roleId: body.roleId ?? undefined, themeUserId: body.themeUserId ?? undefined });
+        await ext.refresh(g);
+      }
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+    return absPayload(g, ext);
+  }, { describe: ({ body }) => ({ ajouter: "Absence ajoutée", retirer: "Absence retirée", rafraichir: "Tableau des absences mis à jour" })[body.action] || "Absences du staff configurées" });
+
   /* ---------- Compteur infini ---------- */
   const countExt = () => (extensions || []).find((e) => e.compteur)?.compteur;
   const countPayload = async (g, ext) => {
