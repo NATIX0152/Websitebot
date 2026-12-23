@@ -37,13 +37,14 @@ module.exports = function arewelegit({ client, discord, dataDir, tickets, logger
     const no = p.no.length;
     const total = yes + no;
     const pct = total ? Math.round((yes / total) * 100) : 0;
-    const bar = total ? "🟩".repeat(Math.round(pct / 10)) + "🟥".repeat(10 - Math.round(pct / 10)) : "⬜".repeat(10);
+    // Pas de barre avant le premier vote (les carrés blancs ressortaient mal sur le thème sombre)
+    const bar = total ? "🟩".repeat(Math.round(pct / 10)) + "🟥".repeat(10 - Math.round(pct / 10)) + "\n" : "";
     return new EmbedBuilder()
       .setColor(0xc89b7b)
       .setTitle("Sommes-nous legit ?")
       .setDescription(
         `${text || p.text || "Tu as déjà acheté chez nous ou fait un échange avec nous ? Dis-nous si on est **legit** !"}\n\n` +
-          `${bar}\n✅ **${yes}** legit · ❌ **${no}** pas legit${total ? ` · **${pct} %** legit` : ""}`
+          `${bar}✅ **${yes}** legit · ❌ **${no}** pas legit${total ? ` · **${pct} %** legit` : ""}`
       )
       .setThumbnail("attachment://legit-photo.jpg")
       .setImage("attachment://legit-banniere.jpg")
