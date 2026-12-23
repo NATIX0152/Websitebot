@@ -107,6 +107,17 @@ const GUARDS = [
     '          value: `**${stats.valid}** valides\n✅ ${stats.total} au total · 🚪 ${stats.left} partis · ⚠️ ${stats.fake} comptes récents${stats.bonus ? ` · 🎁 ${stats.bonus > 0 ? "+" : ""}${stats.bonus} bonus` : ""}`,',
     "invitations → bonus dans /invite",
   ],
+  // .reroll (extensions/giveaway-reroll.js) : relancer un tirage sans la commande
+  [
+    '    function schedule(client2, messageId) {\n      const g = giveaways[messageId];',
+    '    // Relance le tirage d\'un giveaway terminé (comme /giveaway reroll) ; renvoie les nouveaux gagnants\n    async function reroll(guild, messageId, count = 1, by = null) {\n      const g = giveaways[messageId];\n      if (!g || g.guildId !== guild.id) throw new Error("Giveaway introuvable.");\n      if (!g.ended) throw new Error("Ce giveaway n\'est pas encore terminé.");\n      const winners = await draw(guild, g, count, g.winners || []);\n      if (!winners.length) throw new Error("Plus aucun participant à tirer.");\n      g.winners = [...g.winners || [], ...winners];\n      save();\n      log2(guild, {\n        category: "giveaway",\n        title: "Giveaway : nouveau tirage",\n        description: `**${g.prize}**${by ? ` — par ${by}` : ""}\\nNouveau(x) gagnant(s) : ${winners.map((w) => `<@${w}>`).join(", ")}`\n      });\n      return { winners, prize: g.prize, channelId: g.channelId };\n    }\n    // Giveaways terminés d\'un salon, du plus récent au plus ancien\n    function endedIn(guildId, channelId) {\n      return Object.entries(giveaways).filter(([, g]) => g.ended && g.guildId === guildId && (!channelId || g.channelId === channelId)).sort(([, a], [, b]) => b.endsAt - a.endsAt).map(([id, g]) => ({ messageId: id, prize: g.prize, endsAt: g.endsAt, channelId: g.channelId }));\n    }\n    function schedule(client2, messageId) {\n      const g = giveaways[messageId];',
+    "giveaways → reroll",
+  ],
+  [
+    '    module2.exports = { definition, handleCommand, handleButton, restore, BUTTON_ID, parseDuration };',
+    '    module2.exports = { definition, handleCommand, handleButton, restore, BUTTON_ID, parseDuration, reroll, endedIn };',
+    "giveaways → export",
+  ],
   // Bingo : pendant une partie, les nombres envoyés vite ne sont pas du spam
   [
     '      if (store.isTrusted(message.guild, message.author.id)) return;\n      const key = `${message.guild.id}:${message.author.id}`;\n      const now = Date.now();\n      const text = normalize(message.content',
@@ -201,6 +212,7 @@ var extensions = [];
         store: require_store(),
         tickets: require_tickets(),
         invites: require_invites(),
+        giveaways: require_giveaway(),
         dataDir: require_paths().DATA_DIR
       });
       extensions.push(ext);

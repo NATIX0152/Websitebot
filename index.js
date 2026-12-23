@@ -78014,6 +78014,26 @@ Gagnant(s) : ${winners.length ? winners.map((id) => `<@${id}>`).join(", ") : "au
       }).catch(() => {
       });
     }
+    // Relance le tirage d'un giveaway terminé (comme /giveaway reroll) ; renvoie les nouveaux gagnants
+    async function reroll(guild, messageId, count = 1, by = null) {
+      const g = giveaways[messageId];
+      if (!g || g.guildId !== guild.id) throw new Error("Giveaway introuvable.");
+      if (!g.ended) throw new Error("Ce giveaway n'est pas encore terminé.");
+      const winners = await draw(guild, g, count, g.winners || []);
+      if (!winners.length) throw new Error("Plus aucun participant à tirer.");
+      g.winners = [...g.winners || [], ...winners];
+      save();
+      log2(guild, {
+        category: "giveaway",
+        title: "Giveaway : nouveau tirage",
+        description: `**${g.prize}**${by ? ` — par ${by}` : ""}\nNouveau(x) gagnant(s) : ${winners.map((w) => `<@${w}>`).join(", ")}`
+      });
+      return { winners, prize: g.prize, channelId: g.channelId };
+    }
+    // Giveaways terminés d'un salon, du plus récent au plus ancien
+    function endedIn(guildId, channelId) {
+      return Object.entries(giveaways).filter(([, g]) => g.ended && g.guildId === guildId && (!channelId || g.channelId === channelId)).sort(([, a], [, b]) => b.endsAt - a.endsAt).map(([id, g]) => ({ messageId: id, prize: g.prize, endsAt: g.endsAt, channelId: g.channelId }));
+    }
     function schedule(client2, messageId) {
       const g = giveaways[messageId];
       if (!g || g.ended) return;
@@ -78136,7 +78156,7 @@ Nouveau(x) gagnant(s) : ${winners.map((w) => `<@${w}>`).join(", ")}`
       await interaction.update({ embeds: [buildEmbed(g)], components: [buildRow(g)] });
       await interaction.followUp({ content: text, ephemeral: true });
     }
-    module2.exports = { definition, handleCommand, handleButton, restore, BUTTON_ID, parseDuration };
+    module2.exports = { definition, handleCommand, handleButton, restore, BUTTON_ID, parseDuration, reroll, endedIn };
   }
 });
 
@@ -82384,6 +82404,7 @@ var extensions = [];
         store: require_store(),
         tickets: require_tickets(),
         invites: require_invites(),
+        giveaways: require_giveaway(),
         dataDir: require_paths().DATA_DIR
       });
       extensions.push(ext);

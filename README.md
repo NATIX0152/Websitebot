@@ -193,6 +193,15 @@ Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne
 - Le bot a besoin de la permission **Gérer les expressions**.
 - Sur le site : onglet **ℹ️ Infos** du serveur → carte **😀 Emojis du serveur**, qui affiche la liste et des boutons pour supprimer (tous, non animés ou animés) et pour remettre.
 
+## .reroll (relancer un tirage sans la commande)
+
+- **`.reroll`** relance le tirage du **dernier giveaway terminé du salon** et tire 1 nouveau gagnant.
+- **`.reroll 2`** tire 2 nouveaux gagnants (jusqu'à 50).
+- En **réponse** au message du giveaway, ou à l'annonce « 🎉 Bravo… » : c'est ce giveaway-là qui est relancé.
+- **`.reroll <id du message> [nombre]`** relance un giveaway précis.
+- Les anciens gagnants ne sont jamais retirés. Le bot annonce « 🔁 Nouveau tirage pour … » avec le bouton **🔎 Check**, et met ✅ sur ton message.
+- Mêmes droits que `/giveaway reroll` : rôle des giveaways (uhq), « Gérer le serveur » ou propriétaire.
+
 ## Bouton « Check » des gagnants de giveaway
 
 À la fin d'un giveaway (et après un reroll), l'annonce des gagnants a un bouton **🔎 Check**. **Seuls les administrateurs** peuvent cliquer dessus, mais le résultat est **visible par tout le monde** dans le salon. Pour chaque gagnant, il montre :

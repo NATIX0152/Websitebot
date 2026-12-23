@@ -39,6 +39,13 @@ module.exports = function giveawayRole({ discord, dataDir, logger }) {
   }
   const hasRole = (member, role) => !!role && (member?.roles?.cache?.has?.(role.id) ?? member?.roles?.includes?.(role.id) ?? false);
 
+  /** Peut terminer / relancer un giveaway : propriétaire, rôle des giveaways ou « Gérer le serveur » (utilisé par .reroll). */
+  globalThis.__giveawayPeutGerer = (member) => {
+    if (!member?.guild) return false;
+    if (member.id === member.guild.ownerId) return true;
+    return hasRole(member, roleOf(member.guild)) || member.permissions?.has?.(PermissionFlagsBits.ManageGuild) || false;
+  };
+
   /** Appelé avant chaque commande : renvoie false pour la bloquer. */
   async function guard(interaction) {
     if (interaction.commandName !== "giveaway" || !interaction.guild) return true;
