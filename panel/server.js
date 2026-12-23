@@ -1034,6 +1034,7 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     if (!ext) throw new HttpError(503, "Extension compteur absente du bot");
     try {
       if (body.resetScores) ext.resetScores(g.id);
+      else if (body.resetCount) await ext.resetCount(g, { scores: !!body.withScores });
       else {
         const before = ext.status(g);
         ext.configure(g, { channelId: body.channelId || undefined, enabled: body.enabled, current: body.current ?? undefined, allowTwice: body.allowTwice });
@@ -1044,7 +1045,7 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
       throw bad(err.message);
     }
     return countPayload(g, ext);
-  }, { describe: ({ body }) => (body.resetScores ? "Classement du compteur remis à zéro" : body.current != null ? `Compteur remis à ${body.current}` : "Compteur infini configuré") });
+  }, { describe: ({ body }) => (body.resetCount ? "Compteur infini remis à 0" : body.resetScores ? "Classement du compteur remis à zéro" : body.current != null ? `Compteur remis à ${body.current}` : "Compteur infini configuré") });
 
   /* ---------- Règlement & hiérarchie ---------- */
   const extFor = (command) => (extensions || []).find((e) => e.handles?.(command));

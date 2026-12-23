@@ -1704,17 +1704,23 @@ function countCard(g) {
       if (!confirm(`Mettre le dernier nombre à ${num.value} ? Le prochain sera ${Number(num.value) + 1}.`)) return;
       send(setBtn, { current: Number(num.value) }, "Nombre changé");
     });
+    const zeroBtn = h("button", { class: "btn danger" }, "🔄 Remettre à 0");
+    zeroBtn.addEventListener("click", () => {
+      if (!confirm("Remettre le compteur à 0 ? On recommencera à 1 (le bot l'annonce dans le salon).")) return;
+      const withScores = confirm("Remettre aussi le classement à zéro ?\n(OK = oui, Annuler = garder le classement)");
+      send(zeroBtn, { resetCount: true, withScores }, "Compteur remis à 0");
+    });
     const medals = ["🥇", "🥈", "🥉"];
     card.replaceChildren(...[
       h("div", { class: "card-head" }, h("h2", {}, "🔢 Compteur infini"), h("span", { class: `pill ${d.enabled ? "ok" : ""}` }, d.enabled ? "Actif" : "Désactivé")),
-      h("p", { class: "muted" }, "Les membres comptent 1, 2, 3… sans fin. Les messages qui ne sont pas des nombres et les mauvais nombres sont supprimés ; le bot dit à la personne qu'elle s'est trompée (message effacé après 5 s). Chaque bon nombre reçoit ✅. Le compte ne repart pas à zéro. Sur Discord : /compteur salon, /compteur classement."),
+      h("p", { class: "muted" }, "Les membres comptent 1, 2, 3… sans fin. Les messages qui ne sont pas des nombres et les mauvais nombres sont supprimés ; le bot dit à la personne qu'elle s'est trompée (message effacé après 5 s). Chaque bon nombre reçoit ✅. Le compte ne repart pas à zéro tout seul. Sur Discord : /compteur salon, /compteur classement, /resetinfini."),
       d.enabled && !d.canDelete ? h("p", { class: "warn-text small" }, "⚠️ Le bot n'a pas « Gérer les messages » dans ce salon : il ne peut pas supprimer les erreurs.") : null,
       h("div", { class: "grid three mb12" }, stat("🔢", "Dernier nombre", fr(d.current)), stat("➡️", "Prochain", fr(d.next)), stat("🏆", "Record", fr(d.record))),
       h("div", { class: "grid two" }, field("Salon", channel), h("div", {},
         h("label", { class: "check mt12" }, sw(enabled), h("span", {}, "Compteur actif")),
         h("label", { class: "check mt8" }, sw(twice), h("span", {}, "Autoriser à compter deux fois de suite")))),
       h("div", { class: "mt8" }, saveBtn),
-      h("div", { class: "mt14" }, field("Changer le dernier nombre", h("div", { class: "row-inline" }, num, setBtn), "Le prochain nombre attendu sera celui-ci + 1.")),
+      h("div", { class: "mt14" }, field("Changer le dernier nombre", h("div", { class: "row-inline" }, num, setBtn, zeroBtn), "Le prochain nombre attendu sera celui-ci + 1.")),
       d.leaderboard.length ? h("div", {}, h("div", { class: "card-head mt14" }, h("h3", { class: "m0" }, "🏆 Ceux qui ont le plus compté"),
         h("button", { class: "btn small ghost", onclick: (e) => confirm("Remettre le classement du compteur à zéro ?") && send(e.currentTarget, { resetScores: true }, "Classement remis à zéro") }, "Remettre à zéro")),
         h("div", { class: "rows" }, d.leaderboard.map((x, i) => h("div", { class: "row-item" },

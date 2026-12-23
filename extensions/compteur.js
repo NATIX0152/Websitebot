@@ -159,6 +159,34 @@ module.exports = function compteur({ client, discord, dataDir, logger }) {
     syncSets();
     return status(guild);
   }
+  /** /resetinfini : le compteur repart de 0 (le prochain nombre est 1) et le bot l'annonce dans le salon. */
+  async function resetCount(guild, { scores = false, by = null } = {}) {
+    const c = cfg(guild.id);
+    if (!c.channelId) throw new Error("Le compteur n'a pas encore de salon : /compteur salon.");
+    c.current = 0;
+    c.lastUserId = null;
+    c.lastMessageId = null;
+    if (scores) {
+      c.users = {};
+      c.errors = {};
+    }
+    saveNow();
+    const ch = guild.channels.cache.get(c.channelId);
+    await ch
+      ?.send({
+        embeds: [
+          new EmbedBuilder()
+            .setColor(0xf0b232)
+            .setTitle("🔄 Compteur remis à zéro")
+            .setDescription(`On recommence depuis le début !${by ? ` (par <@${by}>)` : ""}\nLe prochain nombre est **1**.${scores ? "\nLe classement a aussi été remis à zéro." : ""}`),
+        ],
+        allowedMentions: { parse: [] },
+      })
+      .catch(() => {});
+    logger?.log(guild, { category: "general", level: "warn", title: "Compteur infini remis à zéro", description: `${by ? `<@${by}>` : "Le site"} a remis le compteur à 0${scores ? " (et le classement)" : ""}.` });
+    return status(guild);
+  }
+
   function leaderboard(guildId, limit = 10) {
     const c = cfg(guildId);
     return Object.entries(c.users)
@@ -228,8 +256,24 @@ module.exports = function compteur({ client, discord, dataDir, logger }) {
     .addSubcommand((s) => s.setName("statut").setDescription("Où en est le compteur ?"))
     .addSubcommand((s) => s.setName("classement").setDescription("Ceux qui ont le plus compté"));
 
+  const resetDefinition = new SlashCommandBuilder()
+    .setName("resetinfini")
+    .setDescription("Remettre le compteur infini à 0 (on recommence à 1)")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setDMPermission(false)
+    .addBooleanOption((o) => o.setName("classement").setDescription("Remettre aussi le classement à zéro ? (non par défaut)"));
+
   async function handle(interaction) {
     const guild = interaction.guild;
+    if (interaction.commandName === "resetinfini") {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return interaction.reply({ content: "❌ Il faut la permission **Gérer le serveur**.", ephemeral: true });
+      try {
+        await resetCount(guild, { scores: interaction.options.getBoolean("classement") ?? false, by: interaction.user.id });
+        return interaction.reply({ content: `✅ Compteur remis à **0** : le prochain nombre est **1**.`, ephemeral: true });
+      } catch (err) {
+        return interaction.reply({ content: `❌ ${err.message}`, ephemeral: true });
+      }
+    }
     const sub = interaction.options.getSubcommand();
     const reply = (content, extra = {}) => interaction.reply({ content, ephemeral: true, allowedMentions: { parse: [] }, ...extra });
     try {
@@ -265,12 +309,12 @@ module.exports = function compteur({ client, discord, dataDir, logger }) {
   }
 
   return {
-    definitions: [definition],
-    handles: (name) => name === "compteur",
+    definitions: [definition, resetDefinition],
+    handles: (name) => name === "compteur" || name === "resetinfini",
     handle,
     helpCategory: "communaute",
     helpAfter: "quiz",
     flush: () => timer && saveNow(),
-    compteur: { status, configure, announce, resetScores: (guildId) => ((cfg(guildId).users = {}), (cfg(guildId).errors = {}), saveNow()) },
+    compteur: { status, configure, announce, resetCount, resetScores: (guildId) => ((cfg(guildId).users = {}), (cfg(guildId).errors = {}), saveNow()) },
   };
 };

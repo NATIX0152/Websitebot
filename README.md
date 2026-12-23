@@ -226,7 +226,7 @@ Sur le site : onglet 🎉 Giveaways & tickets → **Terminés** → bouton **�
 
 Dans un salon, les membres comptent **1, 2, 3…** sans fin.
 - Un message qui **n'est pas un nombre** (texte, image, sticker) est **supprimé**.
-- Un **mauvais nombre** est **supprimé**. Le bot écrit « ❌ @membre, tu t'es trompé ! Le prochain nombre est **N** », puis efface ce message après 5 secondes. Le compte **ne repart pas à zéro**.
+- Un **mauvais nombre** est **supprimé**. Le bot écrit « ❌ @membre, tu t'es trompé ! Le prochain nombre est **N** », puis efface ce message après 5 secondes. Le compte **ne repart pas à zéro** tout seul.
 - Par défaut, on ne peut pas compter **deux fois de suite**. Cette règle se règle.
 - Chaque **bon nombre** reçoit la réaction ✅.
 - 🎉 en réaction tous les 100, et une annonce tous les 1 000.
@@ -235,8 +235,9 @@ Dans un salon, les membres comptent **1, 2, 3…** sans fin.
   - **`/compteur salon [salon] [deux_fois_de_suite]`** active le compteur et poste les règles (staff) ;
   - `/compteur desactiver` et `/compteur definir nombre` (staff) ;
   - `/compteur statut` et `/compteur classement`.
+  - **`/resetinfini [classement]`** remet le compteur à **0** : on recommence à 1, et le bot l'annonce dans le salon. Le record est gardé. Avec `classement:oui`, le classement repart aussi de zéro (Gérer le serveur).
 - Le bot a besoin de **Gérer les messages** dans le salon. L'anti-spam ignore ce salon.
-- Sur le site : onglet 🎉 Giveaways & tickets → carte **🔢 Compteur infini** : dernier nombre, prochain, record, salon, marche/arrêt, « deux fois de suite », changer le nombre, et classement avec le nombre d'erreurs.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **🔢 Compteur infini** : dernier nombre, prochain, record, salon, marche/arrêt, « deux fois de suite », changer le nombre, « 🔄 Remettre à 0 », et classement avec le nombre d'erreurs.
 
 ## Sommes-nous legit ? (/arewelegit)
 
