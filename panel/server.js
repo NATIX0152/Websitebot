@@ -989,6 +989,34 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return invPayload(g, ext);
   }, { describe: ({ body }) => (body.action === "reset" ? "Invitations remises à zéro" : `Invitations bonus : ${body.amount}`) });
 
+  /* ---------- Sondages ---------- */
+  const pollExt = () => (extensions || []).find((e) => e.sondage)?.sondage;
+  route("GET", "/api/guilds/:id/sondages", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = pollExt();
+    return ext ? { available: true, polls: ext.list(g.id) } : { available: false };
+  });
+  route("POST", "/api/guilds/:id/sondages", async ({ params, body, session }) => {
+    const g = getGuild(params.id);
+    const ext = pollExt();
+    if (!ext) throw new HttpError(503, "Extension sondage absente du bot");
+    try {
+      if (body.action === "terminer") await ext.finish(String(body.messageId || ""));
+      else
+        await ext.create(g, {
+          channelId: snowflake(body.channelId),
+          question: body.question,
+          choices: Array.isArray(body.choices) ? body.choices.slice(0, 10) : [],
+          durationMs: ext.parseDuration(body.duration),
+          multi: !!body.multi,
+        });
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+    return { available: true, polls: ext.list(g.id) };
+  }, { describe: ({ body }) => (body.action === "terminer" ? "Sondage terminé" : `Sondage lancé : ${String(body.question || "").slice(0, 80)}`) });
+
   /* ---------- Compteur infini ---------- */
   const countExt = () => (extensions || []).find((e) => e.compteur)?.compteur;
   const countPayload = async (g, ext) => {

@@ -670,3 +670,12 @@ details > summary:hover { color: var(--text); }
 .pill.nodot::before { display: none; }
 .inv-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; padding-top: 24px; }
 @media (max-width: 700px) { .inv-actions { padding-top: 0; } }
+.poll-choices { display: grid; gap: 8px; }
+.poll-letter { width: 26px; height: 26px; border-radius: 8px; background: var(--brand-soft); color: var(--brand-2); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
+.poll-item { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+.poll-bars { display: grid; gap: 6px; margin-top: 10px; }
+.poll-bar { position: relative; overflow: hidden; border-radius: 10px; background: var(--panel-3); padding: 8px 12px; display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.poll-fill { position: absolute; inset: 0 auto 0 0; background: var(--brand-soft); }
+.poll-bar.win .poll-fill { background: rgba(46, 204, 113, .22); }
+.poll-label, .poll-num { position: relative; }
+.poll-num { color: var(--muted); white-space: nowrap; }

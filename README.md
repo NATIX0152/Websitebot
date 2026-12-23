@@ -211,6 +211,17 @@ Sur le site : onglet 🎉 Giveaways & tickets → **Terminés** → bouton **�
 - Tout est enregistré dans `data/invites.json`, donc sauvegardé avec le reste.
 - Sur le site : onglet ℹ️ Infos → carte **📨 Invitations**, avec le classement, un membre ou un rôle, « Ajouter » et « Remettre à 0 ».
 
+## Sondages (/sondage)
+
+- **`/sondage creer question:… duree:2h choix1:… choix2:…`** crée un sondage de 2 à 10 choix, avec `choix3` à `choix10` facultatifs.
+  - Options : `salon` (par défaut le salon actuel) et `plusieurs_choix` (non par défaut).
+  - Durée : `30m`, `2h`, `1j`, `1j12h`, `1sem`…, de 1 minute à 30 jours.
+- On vote avec les boutons : un vote par personne. Recliquer retire le vote, cliquer un autre choix le change. Avec `plusieurs_choix`, on peut cocher plusieurs réponses.
+- Les résultats (barres et %) se mettent à jour **en direct**. À la fin, les boutons sont désactivés, le gagnant (ou l'égalité) est mis en vert et annoncé dans le salon.
+- `/sondage terminer message_id:…` termine un sondage tout de suite, et `/sondage liste` montre ceux en cours. Créer ou terminer un sondage demande **Gérer les messages**.
+- Les sondages en cours sont enregistrés dans `data/sondages.json` : ils **reprennent après un redémarrage** ou une mise à jour.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **📊 Sondages**, pour créer un sondage, suivre les résultats en direct, le terminer et voir l'historique.
+
 ## Compteur infini (/compteur)
 
 Dans un salon, les membres comptent **1, 2, 3…** sans fin.

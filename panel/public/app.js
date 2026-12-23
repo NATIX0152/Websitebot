@@ -1606,6 +1606,80 @@ function legitCard(g) {
   return card;
 }
 
+/** Carte « Sondages » : créer un sondage (2 à 10 choix, durée) et suivre les résultats. */
+function pollCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const load = () => api(`/api/guilds/${g.id}/sondages`).then(render).catch(() => card.remove());
+  const send = async (btn, body, msg) => {
+    const r = await act(btn, () => api(`/api/guilds/${g.id}/sondages`, body), msg).catch(() => null);
+    if (r) render(r);
+    return r;
+  };
+  let draft = { question: "", choices: ["", ""], duration: "1h", channelId: "", multi: false };
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const question = h("input", { placeholder: "Ex. : Quel prochain giveaway ?", maxlength: 240, value: draft.question });
+    question.addEventListener("input", () => (draft.question = question.value));
+    const choicesBox = h("div", { class: "poll-choices" });
+    const drawChoices = () => {
+      choicesBox.replaceChildren(...draft.choices.map((c, i) => {
+        const input = h("input", { placeholder: `Choix ${i + 1}`, maxlength: 80, value: c });
+        input.addEventListener("input", () => (draft.choices[i] = input.value));
+        return h("div", { class: "row-inline" }, h("span", { class: "poll-letter" }, String.fromCharCode(65 + i)), input,
+          draft.choices.length > 2 ? h("button", { class: "btn small ghost", title: "Retirer", onclick: () => { draft.choices.splice(i, 1); drawChoices(); } }, "✕") : null);
+      }), draft.choices.length < 10 ? h("button", { class: "btn small", onclick: () => { draft.choices.push(""); drawChoices(); } }, "➕ Ajouter un choix") : null);
+    };
+    drawChoices();
+    const duration = h("input", { value: draft.duration, placeholder: "30m, 2h, 1j, 1j12h…" });
+    duration.addEventListener("input", () => (draft.duration = duration.value));
+    const presets = h("div", { class: "row-inline mt8" }, ["10m", "1h", "6h", "1j", "3j", "7j"].map((v) => h("button", { class: "btn small ghost", onclick: () => { duration.value = draft.duration = v; } }, v)));
+    const channel = channelSelect(g.channels, draft.channelId, "— Salon du sondage —");
+    channel.addEventListener("change", () => (draft.channelId = channel.value));
+    const multi = h("input", { type: "checkbox", checked: draft.multi });
+    multi.addEventListener("change", () => (draft.multi = multi.checked));
+    const go = h("button", { class: "btn primary" }, "📊 Lancer le sondage");
+    go.addEventListener("click", async () => {
+      const choices = draft.choices.map((c) => c.trim()).filter(Boolean);
+      if (!draft.question.trim()) return toast("Écris une question", false);
+      if (choices.length < 2) return toast("Il faut au moins 2 choix", false);
+      if (!channel.value) return toast("Choisis un salon", false);
+      const r = await send(go, { question: draft.question, choices, duration: draft.duration, channelId: channel.value, multi: draft.multi }, "Sondage lancé");
+      if (r) draft = { question: "", choices: ["", ""], duration: draft.duration, channelId: channel.value, multi: draft.multi };
+      if (r) render(r);
+    });
+    const pollRow = (p) => {
+      const total = p.totalVotes || 0;
+      return h("div", { class: "poll-item" },
+        h("div", { class: "card-head" }, h("div", {}, h("div", { class: "bold" }, `📊 ${p.question}`),
+          h("div", { class: "muted small" }, `${plural(p.voters, "votant")} · ${p.ended ? `terminé le ${fmtDate(p.endsAt, true)}` : `fin le ${fmtDate(p.endsAt, true)}`}${p.multi ? " · plusieurs choix" : ""} · `, h("a", { href: p.url, target: "_blank", rel: "noopener" }, "voir"))),
+          p.ended ? h("span", { class: "pill" }, "Terminé") : h("button", { class: "btn small", onclick: (e) => confirm(`Terminer maintenant « ${p.question} » ?`) && send(e.currentTarget, { action: "terminer", messageId: p.messageId }, "Sondage terminé") }, "⏹ Terminer")),
+        h("div", { class: "poll-bars" }, p.choices.map((c, i) => {
+          const pct = total ? Math.round((c.votes / total) * 100) : 0;
+          return h("div", { class: `poll-bar ${c.winner ? "win" : ""}` },
+            (() => { const fill = h("div", { class: "poll-fill" }); fill.style.width = `${pct}%`; return fill; })(),
+            h("span", { class: "poll-label" }, `${String.fromCharCode(65 + i)} · ${c.label}${c.winner ? " 🏆" : ""}`),
+            h("span", { class: "poll-num" }, `${pct} % · ${c.votes}`));
+        })));
+    };
+    const active = d.polls.filter((p) => !p.ended);
+    const ended = d.polls.filter((p) => p.ended);
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "📊 Sondages"), h("span", { class: `pill ${active.length ? "ok" : ""}` }, `${active.length} en cours`)),
+      h("p", { class: "muted" }, "2 à 10 choix, vote par boutons (un vote par personne, ou plusieurs si tu l'autorises). Les résultats se mettent à jour en direct et le gagnant est annoncé à la fin. Sur Discord : /sondage creer."),
+      field("Question", question),
+      field("Choix", choicesBox),
+      h("div", { class: "grid two" }, field("Durée", h("div", {}, duration, presets), "De 1 minute à 30 jours."), field("Salon", channel)),
+      h("label", { class: "check mt8" }, sw(multi), h("span", {}, "Autoriser à voter pour plusieurs choix")),
+      h("div", { class: "mt8" }, go),
+      active.length ? h("div", { class: "mt14" }, h("h3", { class: "m0" }, "En cours"), ...active.map(pollRow)) : null,
+      ended.length ? h("details", { class: "mt14" }, h("summary", {}, `Terminés (${ended.length})`), ...ended.slice(0, 10).map(pollRow)) : null,
+    ].filter(Boolean));
+  };
+  load();
+  const timer = setInterval(() => (card.isConnected ? !card.contains(document.activeElement) && load() : clearInterval(timer)), 15e3);
+  return card;
+}
+
 /** Carte « Compteur infini » : salon, nombre actuel, règles, classement. */
 function countCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
@@ -2417,7 +2491,7 @@ function tabCommunity(g) {
           : h("p", { class: "muted m0" }, "Personne pour l'instant."));
     };
     api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, countCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, iaCard()), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, pollCard(g)), h("div", { class: "mt14" }, countCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, iaCard()), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;
