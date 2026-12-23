@@ -195,7 +195,7 @@ Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne
 
 ## Bouton « Check » des gagnants de giveaway
 
-À la fin d'un giveaway (et après un reroll), l'annonce des gagnants a un bouton **🔎 Check**. **Seuls les administrateurs** peuvent l'utiliser, et la réponse n'est visible que par eux. Pour chaque gagnant, il montre :
+À la fin d'un giveaway (et après un reroll), l'annonce des gagnants a un bouton **🔎 Check**. **Seuls les administrateurs** peuvent cliquer dessus, mais le résultat est **visible par tout le monde** dans le salon. Pour chaque gagnant, il montre :
 - s'il est **en vocal**, dans quel salon et **depuis combien de temps**. Changer de salon ne remet pas le compteur à zéro. Pour les gens déjà en vocal quand le bot démarre, c'est « au moins » depuis le démarrage ;
 - si ce vocal est **public**, c'est-à-dire visible et rejoignable par @everyone, ou **privé** ;
 - s'il a **/Akira** dans son statut personnalisé (majuscules ou non), avec son statut affiché sinon ;

@@ -1,6 +1,6 @@
 /*
  * Bouton « Check » sous l'annonce des gagnants d'un giveaway (fin ou reroll).
- * Réservé aux administrateurs. Pour chaque gagnant :
+ * Seuls les administrateurs peuvent cliquer ; le résultat est visible par tout le monde. Pour chaque gagnant :
  *   - en vocal ou non, dans quel salon, et depuis combien de temps ;
  *   - si le salon vocal est public (visible et rejoignable par @everyone) ;
  *   - s'il a « /akira » dans son statut personnalisé.
@@ -143,11 +143,13 @@ module.exports = function giveawayCheck({ client, discord, dataDir }) {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
       return interaction.reply({ content: "❌ Seuls les administrateurs peuvent utiliser **Check**.", ephemeral: true }).catch(() => {});
     }
-    await interaction.deferReply({ ephemeral: true }).catch(() => {});
+    // Réponse visible par tout le monde : chacun voit si les gagnants remplissent les conditions
+    await interaction.deferReply().catch(() => {});
     // Gagnants : les membres mentionnés dans l'annonce (pas le bot)
     const ids = [...interaction.message.mentions.users.keys()].filter((id) => id !== client.user.id);
     const results = await check(interaction.guild, ids).catch(() => []);
-    interaction.editReply({ embeds: [embedOf(results)], allowedMentions: { parse: [] } }).catch(() => {});
+    const embed = embedOf(results).setFooter({ text: `Vérifié par ${interaction.member?.displayName ?? interaction.user.username}` });
+    interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
   });
 
   return {
