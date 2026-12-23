@@ -172,6 +172,8 @@ var extensions = [];
   const path = require("path");
   const dir = path.join(require_paths().ROOT, "extensions");
   if (!fs.existsSync(dir)) return;
+  // Chaque extension écoute les messages : plus de 10 écouteurs est normal ici
+  client.setMaxListeners(50);
   for (const name of fs.readdirSync(dir).filter((f) => f.endsWith(".js")).sort()) {
     try {
       const ext = require(path.join(dir, name))({
