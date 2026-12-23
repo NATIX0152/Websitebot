@@ -4,8 +4,9 @@
  * (et donc le site, qui lance les commandes en son nom).
  *
  * Terminer, relancer le tirage ou voir la liste : rôle uhq, ou permission « Gérer le serveur ».
+ * Les administrateurs sans le rôle ne peuvent PAS lancer de giveaway.
  * Sans réglage, le bot prend le rôle qui s'appelle « uhq » (majuscules et emojis ignorés).
- * S'il n'en trouve pas, il garde l'ancienne règle (permission « Gérer le serveur »).
+ * S'il n'en trouve pas, personne ne peut lancer (sauf le propriétaire) tant qu'un rôle n'est pas choisi.
  *
  *   /giveawayrole role:@uhq     choisir un autre rôle (admin)
  *   /giveawayrole               voir le rôle actuel
@@ -58,8 +59,9 @@ module.exports = function giveawayRole({ discord, dataDir, logger }) {
     let allowed;
     let message;
     if (sub === "lancer") {
-      allowed = role ? hasRole(member, role) : manager;
-      message = role ? `🔒 Seuls les membres qui ont le rôle ${role} peuvent lancer un giveaway.` : "🔒 Il faut la permission « Gérer le serveur » pour lancer un giveaway.";
+      // Uniquement le rôle uhq : même les administrateurs ne peuvent pas lancer sans lui
+      allowed = hasRole(member, role);
+      message = role ? `🔒 Seuls les membres qui ont le rôle ${role} peuvent lancer un giveaway (même les admins ont besoin de ce rôle).` : `🔒 Aucun rôle « ${DEFAULT_NAME} » trouvé : personne ne peut lancer de giveaway. Le propriétaire doit en choisir un avec /giveawayrole.`;
     } else {
       allowed = hasRole(member, role) || manager;
       message = `🔒 Réservé ${role ? `au rôle ${role} et ` : ""}aux membres qui peuvent gérer le serveur.`;
@@ -80,7 +82,7 @@ module.exports = function giveawayRole({ discord, dataDir, logger }) {
     else delete data[guild.id];
     save();
     const role = roleOf(guild);
-    logger.log(guild, { category: "giveaway", title: "Rôle des giveaways modifié", description: role ? `Seul ${role} peut lancer des giveaways.` : "Aucun rôle : il faut « Gérer le serveur »." });
+    logger.log(guild, { category: "giveaway", title: "Rôle des giveaways modifié", description: role ? `Seul ${role} peut lancer des giveaways.` : "Aucun rôle : personne ne peut lancer de giveaway (sauf le propriétaire)." });
     return role;
   }
 
@@ -102,8 +104,8 @@ module.exports = function giveawayRole({ discord, dataDir, logger }) {
     const current = roleOf(guild);
     return interaction.reply({
       content: current
-        ? `🎉 Seuls les membres avec ${current} peuvent lancer des giveaways (et le propriétaire du serveur).`
-        : `⚠️ Aucun rôle « ${DEFAULT_NAME} » trouvé : pour l'instant il faut la permission « Gérer le serveur ». Choisis un rôle avec \`/giveawayrole role:\`.`,
+        ? `🎉 Seuls les membres avec ${current} peuvent lancer des giveaways, même les admins ont besoin de ce rôle (le propriétaire du serveur peut toujours).`
+        : `⚠️ Aucun rôle « ${DEFAULT_NAME} » trouvé : personne ne peut lancer de giveaway (sauf le propriétaire). Choisis un rôle avec \`/giveawayrole role:\`.`,
       ephemeral: true,
       allowedMentions: { parse: [] },
     });

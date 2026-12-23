@@ -94,7 +94,7 @@ La commande **`/classementvocal`** affiche le top 10 des membres qui ont passé 
 
 ## Giveaways réservés au rôle uhq
 
-- Seuls les membres qui ont le rôle **uhq** peuvent lancer un giveaway (`/giveaway lancer`). Les autres reçoivent « 🔒 Seuls les membres qui ont le rôle @uhq peuvent lancer un giveaway ».
+- Seuls les membres qui ont le rôle **uhq** peuvent lancer un giveaway (`/giveaway lancer`). Les autres reçoivent « 🔒 Seuls les membres qui ont le rôle @uhq peuvent lancer un giveaway ». **Même les administrateurs** ne peuvent pas en lancer sans ce rôle. Seul le propriétaire du serveur peut toujours, car le site lance les commandes en son nom. Si aucun rôle uhq n'existe, personne ne peut lancer tant qu'il n'est pas choisi.
 - Le bot trouve tout seul le rôle qui s'appelle « uhq » (peu importe les majuscules ou les emojis). Pour en choisir un autre : `/giveawayrole role:@…`, ou sur le site (onglet 🎉 Giveaways & tickets, en haut de la carte Giveaways).
 - Le propriétaire du serveur peut toujours lancer un giveaway, et donc le site aussi.
 - Terminer, relancer le tirage ou voir la liste : rôle uhq **ou** permission « Gérer le serveur ».

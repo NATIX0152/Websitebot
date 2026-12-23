@@ -2479,8 +2479,8 @@ function tabCommunity(g) {
       });
       gwRoleBox.replaceChildren(
         h("span", {}, "🔒 Qui peut lancer un giveaway : ",
-          r.roleName ? h("strong", {}, `@${r.roleName}`) : h("span", { class: "warn-text" }, `aucun rôle « ${r.defaultName} » trouvé → « Gérer le serveur »`),
-          h("span", { class: "muted small" }, " (et le propriétaire)")),
+          r.roleName ? h("strong", {}, `@${r.roleName}`) : h("span", { class: "warn-text" }, `aucun rôle « ${r.defaultName} » trouvé → personne ne peut lancer`),
+          h("span", { class: "muted small" }, " uniquement (même pas les admins sans ce rôle ; le propriétaire peut toujours)")),
         sel);
     };
     api(`/api/guilds/${g.id}/giveaway-role`).then(renderGwRole).catch(() => gwRoleBox.remove());
