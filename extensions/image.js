@@ -80,7 +80,10 @@ module.exports = function image({ client, discord, logger }) {
       } catch (err) {
         // gpt-image-1 demande une organisation vérifiée chez OpenAI : on essaie dall-e-3
         if (first === "gpt-image-1" && [403, 404].includes(err.status)) {
-          const buf = await request("dall-e-3", prompt, format);
+          const buf = await request("dall-e-3", prompt, format).catch((err2) => {
+            err2.message = `${err.message} — repli dall-e-3 : ${err2.message}`;
+            throw err2;
+          });
           fallback = true; // on retient : plus besoin d'essayer gpt-image-1 jusqu'au redémarrage
           return buf;
         }
@@ -90,11 +93,15 @@ module.exports = function image({ client, discord, logger }) {
       stats.errors++;
       stats.lastError = err.message;
       console.error("Image IA :", err.message);
+      const text = `${err.code || ""} ${err.message || ""}`;
+      if (err.name === "TimeoutError" || /aborted|timeout/i.test(text)) throw new Error("OpenAI a mis trop de temps à répondre, réessaie dans un moment.");
+      if (/billing|quota|credit|hard.?limit|insufficient/i.test(text)) throw new Error("Le compte OpenAI n'a plus de crédit (ou a atteint sa limite de dépenses). Ajoute du crédit sur platform.openai.com → Billing.");
+      if (/verif/i.test(text)) throw new Error("OpenAI demande de vérifier ton organisation pour générer des images : platform.openai.com → Settings → Organization → Verify.");
       if (err.status === 401) throw new Error("La clé d'IA n'est pas valide (OPENAI_API_KEY sur Render).");
       if (err.status === 429) throw new Error("Trop de demandes ou crédit OpenAI épuisé, réessaie plus tard.");
       if (err.status === 400 && /safety|policy|moderation|content/i.test(`${err.code} ${err.message}`)) throw new Error("Cette demande a été refusée par le filtre de sécurité. Essaie une autre description.");
       if (err.status === 403) throw new Error("Le compte OpenAI n'a pas accès à la génération d'images (vérifie l'organisation sur platform.openai.com).");
-      throw new Error("Je n'ai pas réussi à générer l'image, réessaie dans un moment.");
+      throw new Error(`Je n'ai pas réussi à générer l'image. Réponse d'OpenAI : ${String(err.message || "inconnue").slice(0, 300)}`);
     }
   }
 

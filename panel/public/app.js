@@ -1465,6 +1465,7 @@ function imageCard(g) {
       h("div", { class: "card-head" }, h("h2", {}, "🎨 Images IA"), h("span", { class: `pill ${d.enabled ? "ok" : ""}` }, d.enabled ? `Actif · ${d.model}` : "Clé manquante")),
       h("p", { class: "muted" }, `Sur Discord : /image description, ou « uhq bot dessine … ». Limites : ${d.perHour} images par heure et par membre, ${d.perDay} par jour pour le serveur (sans limite pour le staff). Chaque image coûte quelques centimes sur le compte OpenAI.`),
       !d.enabled ? h("p", { class: "warn-text" }, "⚠️ Ajoute OPENAI_API_KEY dans les variables d'environnement de Render.") : null,
+      d.lastError ? h("p", { class: "warn-text small" }, `Dernière erreur d'OpenAI : ${d.lastError}`) : null,
       field("Description", prompt),
       h("div", { class: "grid two" }, field("Salon", channel), field("Format", format)),
       h("div", { class: "mt8" }, go),
