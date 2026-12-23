@@ -118,6 +118,55 @@ module.exports = function votefame({ client, discord, canvas, dataDir, logger })
     return `${t}…`;
   }
 
+  /**
+   * Badges publics du compte (ceux que Discord donne aux bots). Le boost du serveur est dessiné à part.
+   * Nitro et les quêtes ne sont pas visibles par les bots.
+   */
+  const BADGES = [
+    [1 << 0, "5e74e9b61934fc1f67c65515d1f7e60d"], // Staff Discord
+    [1 << 1, "3f9748e53446a137a052f3454e2de41e"], // Partenaire
+    [1 << 18, "fee1624003e2fee35cb398e125dc479b"], // Modérateur certifié
+    [1 << 2, "bf01d1073931f921909045f3a39fd264"], // HypeSquad Events
+    [1 << 6, "8a88d63823d8a71cd5e390baa45efa02"], // HypeSquad Bravery
+    [1 << 7, "011940fd013da3f7fb926e4a1cd2e618"], // HypeSquad Brilliance
+    [1 << 8, "3aa41de486fa12454c3761e8e223442e"], // HypeSquad Balance
+    [1 << 3, "2717692c7dca7289b35297368a940dd0"], // Chasseur de bugs
+    [1 << 14, "848f79194d4be5ff5f81505cbd0ce1e6"], // Chasseur de bugs doré
+    [1 << 22, "6bdc42827a38498929a4920da12695d9"], // Développeur actif
+    [1 << 17, "6df5892e0f35b051f8b61eace34f4967"], // Développeur de bot vérifié
+    [1 << 9, "7060786766c9c840eb3019e725d2b358"], // Soutien de la première heure
+  ];
+  function badgesOf(user, member) {
+    const flags = Number(user.flags?.bitfield ?? 0);
+    const list = BADGES.filter(([bit]) => flags & bit).map(([, hash]) => hash);
+    return list;
+  }
+
+  /** Petit diamant rose « booste le serveur ». */
+  function boostIcon(createCanvas) {
+    const c = createCanvas(80, 80);
+    const x = c.getContext("2d");
+    const g = x.createLinearGradient(0, 0, 80, 80);
+    g.addColorStop(0, "#ff73fa");
+    g.addColorStop(1, "#b845c1");
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(40, 6);
+    x.lineTo(70, 40);
+    x.lineTo(40, 74);
+    x.lineTo(10, 40);
+    x.closePath();
+    x.fill();
+    x.fillStyle = "rgba(255,255,255,.45)";
+    x.beginPath();
+    x.moveTo(40, 18);
+    x.lineTo(56, 40);
+    x.lineTo(40, 40);
+    x.closePath();
+    x.fill();
+    return c;
+  }
+
   /** Dessine la carte de profil du membre, comme sur Discord. */
   async function renderCard(member) {
     const lib = canvas?.get?.();
@@ -217,6 +266,18 @@ module.exports = function votefame({ client, discord, canvas, dataDir, logger })
       ctx.beginPath();
       ctx.arc(cx + R * 0.72, cy + R * 0.72, 8, 0, Math.PI * 2);
       ctx.fill();
+    }
+    // Badges (en haut à droite, sous la bannière, comme sur Discord)
+    const badgeImgs = (await Promise.all(badgesOf(user, member).map((hash) => fetchImage(loadImage, `https://cdn.discordapp.com/badge-icons/${hash}.png`)))).filter(Boolean);
+    if (member.premiumSinceTimestamp) badgeImgs.push(boostIcon(createCanvas));
+    if (badgeImgs.length) {
+      const S = 40, G = 10, bw = badgeImgs.length * S + (badgeImgs.length - 1) * G + 28;
+      const bx = W - PAD - bw, by = BANNER + 24;
+      ctx.fillStyle = "#1e1f22";
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, S + 20, 16);
+      ctx.fill();
+      badgeImgs.forEach((img, i) => ctx.drawImage(img, bx + 14 + i * (S + G), by + 10, S, S));
     }
     // Noms
     let ty = BANNER + R + 70;
