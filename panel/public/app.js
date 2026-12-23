@@ -2422,7 +2422,14 @@ function tabCommunity(g) {
       x.ended
         ? h("div", { class: "row-inline" },
           x.winnerIds?.length ? h("button", { class: "btn small", onclick: () => giveawayCheckDialog(g, x) }, "🔎 Check") : null,
-          h("button", { class: "btn small", onclick: () => commandDialog(g, { name: "giveaway", sub: "reroll", preset: { message_id: x.messageId }, title: `Relancer le tirage : ${x.prize}`, onDone: reload }) }, "🔁 Relancer le tirage"))
+          h("button", { class: "btn small", onclick: async (e) => {
+            const n = prompt(`Relancer le tirage de « ${x.prize} » : combien de nouveaux gagnants ?`, "1");
+            if (n === null) return;
+            const count = Number(n);
+            if (!Number.isInteger(count) || count < 1 || count > 50) return toast("Nombre invalide (1 à 50)", false);
+            const r = await act(e.currentTarget, () => api(`/api/guilds/${g.id}/giveaways/${x.messageId}/reroll`, { count }), "Nouveau tirage fait").catch(() => null);
+            if (r) { toast(`🏆 ${r.winners.map((w) => w.name).join(", ")}`); reload(); }
+          } }, "🔁 Relancer le tirage"))
         : h("button", { class: "btn small", onclick: () => quickRun(g, { name: "giveaway", sub: "terminer", options: { message_id: x.messageId }, confirmText: `Terminer maintenant le giveaway « ${x.prize} » et tirer les gagnants ?`, onDone: reload }) }, "⏹ Terminer"));
     // Qui peut lancer des giveaways (rôle uhq par défaut)
     const gwRoleBox = h("div", { class: "gw-role" });

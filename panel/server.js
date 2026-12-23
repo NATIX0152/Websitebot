@@ -951,6 +951,20 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     }
   }, { describe: ({ body, guild }) => `Image IA postée dans #${guild?.channels.cache.get(body.channelId)?.name ?? body.channelId} : ${String(body.prompt || "").slice(0, 60)}` });
 
+  /* ---------- Relancer le tirage d'un giveaway (avec bouton Check) ---------- */
+  route("POST", "/api/guilds/:id/giveaways/:msg/reroll", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = (extensions || []).find((e) => e.giveawayReroll)?.giveawayReroll;
+    if (!ext) throw new HttpError(503, "Extension reroll absente du bot");
+    try {
+      const r = await ext.reroll(g, snowflake(params.msg), Number(body.count) || 1, "le site");
+      return { winners: await Promise.all(r.winners.map((id) => userInfo(id))) };
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+  }, { describe: ({ body }) => `Nouveau tirage de giveaway (${Number(body.count) || 1} gagnant(s))` });
+
   /* ---------- Check des gagnants de giveaway ---------- */
   route("POST", "/api/guilds/:id/giveaway-check", async ({ params, body }) => {
     const g = getGuild(params.id);

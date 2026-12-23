@@ -201,6 +201,7 @@ Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne
 - **`.reroll <id du message> [nombre]`** relance un giveaway précis.
 - Les anciens gagnants ne sont jamais retirés. Le bot annonce « 🔁 Nouveau tirage pour … » avec le bouton **🔎 Check**, et met ✅ sur ton message.
 - Mêmes droits que `/giveaway reroll` : rôle des giveaways (uhq), « Gérer le serveur » ou propriétaire.
+- Sur le site : onglet 🎉 Giveaways & tickets → Terminés → **🔁 Relancer le tirage**. Le site demande le nombre de gagnants, et l'annonce a aussi le bouton 🔎 Check.
 
 ## Bouton « Check » des gagnants de giveaway
 
