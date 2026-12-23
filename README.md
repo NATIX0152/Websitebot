@@ -199,6 +199,7 @@ Dans un salon, les membres comptent **1, 2, 3…** sans fin.
 - Un message qui **n'est pas un nombre** (texte, image, sticker) est **supprimé**.
 - Un **mauvais nombre** est **supprimé**. Le bot écrit « ❌ @membre, tu t'es trompé ! Le prochain nombre est **N** », puis efface ce message après 5 secondes. Le compte **ne repart pas à zéro**.
 - Par défaut, on ne peut pas compter **deux fois de suite**. Cette règle se règle.
+- Chaque **bon nombre** reçoit la réaction ✅.
 - 🎉 en réaction tous les 100, et une annonce tous les 1 000.
 - Si quelqu'un supprime ou modifie le dernier bon nombre, le bot le réécrit pour que tout le monde suive.
 - Commandes :

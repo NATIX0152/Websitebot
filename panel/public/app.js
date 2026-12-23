@@ -1585,7 +1585,7 @@ function countCard(g) {
     const medals = ["🥇", "🥈", "🥉"];
     card.replaceChildren(...[
       h("div", { class: "card-head" }, h("h2", {}, "🔢 Compteur infini"), h("span", { class: `pill ${d.enabled ? "ok" : ""}` }, d.enabled ? "Actif" : "Désactivé")),
-      h("p", { class: "muted" }, "Les membres comptent 1, 2, 3… sans fin. Les messages qui ne sont pas des nombres et les mauvais nombres sont supprimés ; le bot dit à la personne qu'elle s'est trompée (message effacé après 5 s). Le compte ne repart pas à zéro. Sur Discord : /compteur salon, /compteur classement."),
+      h("p", { class: "muted" }, "Les membres comptent 1, 2, 3… sans fin. Les messages qui ne sont pas des nombres et les mauvais nombres sont supprimés ; le bot dit à la personne qu'elle s'est trompée (message effacé après 5 s). Chaque bon nombre reçoit ✅. Le compte ne repart pas à zéro. Sur Discord : /compteur salon, /compteur classement."),
       d.enabled && !d.canDelete ? h("p", { class: "warn-text small" }, "⚠️ Le bot n'a pas « Gérer les messages » dans ce salon : il ne peut pas supprimer les erreurs.") : null,
       h("div", { class: "grid three mb12" }, stat("🔢", "Dernier nombre", fr(d.current)), stat("➡️", "Prochain", fr(d.next)), stat("🏆", "Record", fr(d.record))),
       h("div", { class: "grid two" }, field("Salon", channel), h("div", {},

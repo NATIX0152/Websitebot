@@ -108,6 +108,7 @@ module.exports = function compteur({ client, discord, dataDir, logger }) {
     c.users[message.author.id] = (c.users[message.author.id] || 0) + 1;
     if (n > c.record) c.record = n;
     saveSoon();
+    message.react("✅").catch(() => {});
     if (n % 100 === 0) {
       message.react("🎉").catch(() => {});
       if (n % 1000 === 0) message.channel.send({ content: `🎉 **${fmt(n)}** ! Bravo à tout le monde, on continue !`, allowedMentions: { parse: [] } }).catch(() => {});
