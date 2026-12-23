@@ -197,6 +197,9 @@ Le bot pose des questions une par une dans un salon. Le premier qui trouve gagne
 
 - **`/arewelegit [salon] [texte]`** (permission Gérer le serveur) poste « Sommes-nous legit ? ». Le message a ta **bannière** en grand, ta **photo** dans le petit carré, et deux boutons **✅ Legit** et **❌ Pas legit** avec leur compteur et le pourcentage.
 - Un vote par membre : on peut changer d'avis, et recliquer sur le même bouton retire le vote.
+- **Un vote ❌ ouvre un ticket** avec la personne, l'**owner** du serveur et le rôle staff des tickets. Le motif est **« On scam ? Pas de preuve = ban »**, et le ticket demande d'envoyer des preuves.
+  - Le ticket n'est ouvert qu'une fois par personne et par message. Si elle revote ❌, le bot lui redonne le lien.
+  - Pour ajouter d'autres personnes à ces tickets, mets leurs ID dans la variable `LEGIT_OWNERS` sur Render, séparés par des virgules.
 - Pour changer les images, remplace `extensions/images/legit-banniere.jpg` et `extensions/images/legit-photo.jpg`.
 - Sur le site : onglet 🎉 Giveaways & tickets → carte **✅ Sommes-nous legit ?**, pour poster le message et voir les votes de chaque message.
 

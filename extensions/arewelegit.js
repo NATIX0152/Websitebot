@@ -12,7 +12,7 @@ const path = require("path");
 const BANNER = path.join(__dirname, "images", "legit-banniere.jpg");
 const PHOTO = path.join(__dirname, "images", "legit-photo.jpg");
 
-module.exports = function arewelegit({ client, discord, dataDir }) {
+module.exports = function arewelegit({ client, discord, dataDir, tickets, logger }) {
   const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, ChannelType, AttachmentBuilder, Events } = discord;
   const FILE = path.join(dataDir, "arewelegit.json");
   let polls = {};
@@ -103,10 +103,38 @@ module.exports = function arewelegit({ client, discord, dataDir }) {
     saveSoon();
     // On ne renvoie pas les images : l'intégration garde ses pièces jointes
     await interaction.update({ embeds: [embedOf(p)], components: [rowOf(p)] }).catch(() => {});
+    if (choice === "no" && !had) {
+      // ❌ : ticket avec la personne et l'owner — « On scam ? Pas de preuve = ban »
+      const msg = await openScamTicket(interaction.guild, interaction.user, p).catch((err) => `❌ Tu as voté **pas legit**, mais je n'ai pas pu ouvrir le ticket (${err.message}).`);
+      return interaction.followUp({ content: msg, ephemeral: true }).catch(() => {});
+    }
     interaction
       .followUp({ content: had ? "Ton vote est retiré." : choice === "yes" ? "✅ Merci, tu as voté **legit** !" : "❌ Tu as voté **pas legit**.", ephemeral: true })
       .catch(() => {});
   });
+
+  /** Ouvre (une seule fois par personne et par message) le ticket « On scam ? ». Renvoie le message à afficher. */
+  async function openScamTicket(guild, user, p) {
+    p.tickets ??= {};
+    const existing = p.tickets[user.id] && guild.channels.cache.get(p.tickets[user.id]);
+    if (existing) return `❌ Tu as voté **pas legit**. Ton ticket est déjà ouvert : ${existing}`;
+    if (!tickets?.openTicketFor) throw new Error("système de tickets indisponible");
+    const owners = [guild.ownerId, ...String(process.env.LEGIT_OWNERS || "").split(/[\s,]+/).filter((id) => /^\d{15,22}$/.test(id))];
+    const channel = await tickets.openTicketFor(guild, user, {
+      reason: "On scam ? Pas de preuve = ban",
+      members: owners,
+      title: "❌ On scam ?",
+      description:
+        `${user} a voté **pas legit** sur « Sommes-nous legit ? ».\n\n` +
+        "**Motif : On scam ? Pas de preuve = ban**\n\n" +
+        "Envoie ici tes **preuves** (captures d'écran, messages, paiements…).\n" +
+        "⚠️ Sans preuve, c'est un **ban**.",
+    });
+    p.tickets[user.id] = channel.id;
+    saveNow();
+    logger?.log(guild, { category: "tickets", level: "warn", title: "Vote « pas legit »", description: `${user} a voté ❌ : ticket ${channel} ouvert (on scam ? pas de preuve = ban)`, user });
+    return `❌ Tu as voté **pas legit**. Un ticket est ouvert avec les owners : ${channel}\nEnvoie tes preuves là-bas. **Pas de preuve = ban.**`;
+  }
 
   client.on(Events.MessageDelete, (m) => {
     if (polls[m.id]) {
