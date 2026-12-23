@@ -161,6 +161,9 @@ module.exports = function votefame({ client, discord, canvas, dataDir, logger })
     // Bannière (ou couleur du profil)
     const banner = await fetchImage(loadImage, user.bannerURL?.({ size: 1024, extension: "png" }));
     const avatar = await fetchImage(loadImage, member.displayAvatarURL({ size: 256, extension: "png" }));
+    // Décoration de profil (cadre autour de la photo) : celle du serveur, sinon celle du compte. Image fixe (passthrough=false).
+    const decoData = member.avatarDecorationData ?? user.avatarDecorationData;
+    const decoration = decoData?.asset ? await fetchImage(loadImage, `https://cdn.discordapp.com/avatar-decoration-presets/${decoData.asset}.png?size=480&passthrough=false`) : null;
     if (banner) {
       const s = Math.max(W / banner.width, BANNER / banner.height);
       ctx.drawImage(banner, (W - banner.width * s) / 2, (BANNER - banner.height * s) / 2, banner.width * s, banner.height * s);
@@ -193,8 +196,14 @@ module.exports = function votefame({ client, discord, canvas, dataDir, logger })
       ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
     }
     ctx.restore();
-    const status = member.presence?.status ?? "offline";
-    const dot = { online: "#23a55a", idle: "#f0b232", dnd: "#f23f43" }[status] ?? "#80848e";
+    // La décoration déborde de la photo comme sur Discord (1,2 fois sa taille)
+    if (decoration) {
+      const D = R * 2 * 1.2;
+      ctx.drawImage(decoration, cx - D / 2, cy - D / 2, D, D);
+    }
+    const streaming = member.presence?.activities?.some((a) => a.type === 1);
+    const status = streaming ? "streaming" : member.presence?.status ?? "offline";
+    const dot = { online: "#23a55a", idle: "#f0b232", dnd: "#f23f43", streaming: "#593695" }[status] ?? "#80848e";
     ctx.fillStyle = "#111214";
     ctx.beginPath();
     ctx.arc(cx + R * 0.72, cy + R * 0.72, 26, 0, Math.PI * 2);
