@@ -5,7 +5,8 @@
  *   /image description:<texte> [format:carre|paysage|portrait]
  *
  * Variables facultatives :
- *   OPENAI_IMAGE_MODEL   modèle (défaut gpt-image-1 ; repli automatique sur dall-e-3)
+ *   OPENAI_IMAGE_MODEL   modèle (défaut gpt-image-1 ; s'il n'existe pas pour la clé, le bot prend
+ *                        automatiquement le meilleur modèle d'image disponible chez OpenAI)
  *   IMAGE_PAR_HEURE      images par membre et par heure (défaut 3 ; le staff n'a pas de limite)
  *   IMAGE_PAR_JOUR       images par jour pour tout le serveur (défaut 30)
  * Une image coûte quelques centimes sur le compte OpenAI : les limites protègent le crédit.
@@ -48,9 +49,28 @@ module.exports = function image({ client, discord, logger }) {
     return null;
   }
 
+  /** Taille selon la famille du modèle (gpt-image-*, dall-e-3, autres). */
+  const sizeFor = (model, format) => {
+    if (/^dall-e-3/.test(model)) return SIZES[format]?.["dall-e-3"] ?? "1024x1024";
+    if (/^dall-e/.test(model)) return "1024x1024";
+    return SIZES[format]?.["gpt-image-1"] ?? "1024x1024";
+  };
+  /** Modèles d'image que cette clé peut utiliser, du meilleur au moins bon (liste demandée à OpenAI). */
+  async function availableImageModels() {
+    const res = await fetch(`${base()}/models`, { headers: { Authorization: `Bearer ${key()}` }, signal: AbortSignal.timeout(15000) });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) return [];
+    const rank = (id) => (/^gpt-image/.test(id) ? 0 : /image/.test(id) && !/dall-e/.test(id) ? 1 : /^dall-e-3/.test(id) ? 2 : /^dall-e/.test(id) ? 3 : 9);
+    return (json.data || [])
+      .filter((m) => rank(m.id) < 9 && !/edit|variation|realtime|audio/i.test(m.id))
+      .sort((a, b) => rank(a.id) - rank(b.id) || (b.created || 0) - (a.created || 0))
+      .map((m) => m.id);
+  }
+  const modelMissing = (err) => [400, 403, 404].includes(err.status) && /model_not_found|does not exist|not found|do not have access|not have access|must be verified|verif/i.test(`${err.code || ""} ${err.message || ""}`);
+
   async function request(model, prompt, format) {
-    const body = { model, prompt, n: 1, size: SIZES[format]?.[model] ?? "1024x1024" };
-    if (model === "dall-e-3") body.response_format = "b64_json";
+    const body = { model, prompt, n: 1, size: sizeFor(model, format) };
+    if (/^dall-e/.test(model)) body.response_format = "b64_json";
     const res = await fetch(`${base()}/images/generations`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key()}` },
@@ -73,21 +93,33 @@ module.exports = function image({ client, discord, logger }) {
   /** Génère une image (Buffer PNG). Lève une erreur avec un message en français. */
   async function generate(prompt, format = "carre") {
     if (!key()) throw new Error("La génération d'images n'est pas configurée (OPENAI_API_KEY manquante sur Render).");
-    const first = fallback ? "dall-e-3" : process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
+    const first = fallback || process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
     try {
       try {
         return await request(first, prompt, format);
       } catch (err) {
-        // gpt-image-1 demande une organisation vérifiée chez OpenAI : on essaie dall-e-3
-        if (first === "gpt-image-1" && [403, 404].includes(err.status)) {
-          const buf = await request("dall-e-3", prompt, format).catch((err2) => {
-            err2.message = `${err.message} — repli dall-e-3 : ${err2.message}`;
-            throw err2;
-          });
-          fallback = true; // on retient : plus besoin d'essayer gpt-image-1 jusqu'au redémarrage
-          return buf;
+        // Modèle inconnu ou non autorisé pour cette clé : on demande à OpenAI ceux qui sont disponibles
+        if (!modelMissing(err)) throw err;
+        const tried = [first];
+        const errors = [`${first} : ${err.message}`];
+        const candidates = [...(await availableImageModels().catch(() => [])), "gpt-image-1", "dall-e-3", "dall-e-2"].filter((m, i, a) => a.indexOf(m) === i && !tried.includes(m));
+        for (const model of candidates.slice(0, 5)) {
+          try {
+            const buf = await request(model, prompt, format);
+            fallback = model; // on retient le modèle qui marche jusqu'au redémarrage
+            console.log(`Image IA : « ${first} » indisponible, j'utilise « ${model} »`);
+            return buf;
+          } catch (err2) {
+            errors.push(`${model} : ${err2.message}`);
+            if (!modelMissing(err2)) {
+              err2.message = errors.join(" — ");
+              throw err2;
+            }
+          }
         }
-        throw err;
+        const all = new Error(`Aucun modèle d'image disponible pour cette clé (${errors.join(" — ")})`);
+        all.status = err.status;
+        throw all;
       }
     } catch (err) {
       stats.errors++;
@@ -161,6 +193,6 @@ module.exports = function image({ client, discord, logger }) {
     handle,
     helpCategory: "communaute",
     helpAfter: "votefame",
-    image: { status: () => ({ enabled: !!key(), perHour: perHour(), perDay: perDay(), model: fallback ? "dall-e-3" : process.env.OPENAI_IMAGE_MODEL || "gpt-image-1", ...stats }), generate, postTo },
+    image: { status: () => ({ enabled: !!key(), perHour: perHour(), perDay: perDay(), model: fallback || process.env.OPENAI_IMAGE_MODEL || "gpt-image-1", ...stats }), generate, postTo },
   };
 };
