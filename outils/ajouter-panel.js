@@ -130,6 +130,30 @@ const GUARDS = [
     "      if (guild.members.me.voice.channelId !== channel.id && !globalThis.__vocalOccupe?.(guild.id)) joinVoice(guild, channel.id);\n      await rename(channel, nameFor(cfg, true), 15e3);",
     "statut vocal → pause pendant la bienvenue vocale",
   ],
+  // /say : jusqu'à 3 images, message facultatif
+  [
+    "(o) => o.setName(\"message\").setDescription(\"Ce que le bot doit dire (\\\\n pour un retour à la ligne)\").setRequired(true).setMaxLength(2e3)\n      ).addChannelOption(\n        (o) => o.setName(\"salon\").setDescription(\"Salon (défaut : celui-ci)\").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildVoice)\n      ),",
+    "(o) => o.setName(\"message\").setDescription(\"Ce que le bot doit dire (\\\\n pour un retour à la ligne)\").setMaxLength(2e3)\n      ).addChannelOption(\n        (o) => o.setName(\"salon\").setDescription(\"Salon (défaut : celui-ci)\").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildVoice)\n      ).addAttachmentOption((o) => o.setName(\"image\").setDescription(\"Image à envoyer avec le message\")).addAttachmentOption((o) => o.setName(\"image2\").setDescription(\"Deuxième image\")).addAttachmentOption((o) => o.setName(\"image3\").setDescription(\"Troisième image\")),",
+    "/say → options image",
+  ],
+  // /say : jusqu'à 3 images, message facultatif
+  [
+    "      const content = interaction.options.getString(\"message\", true).replace(/\\\\n/g, \"\\n\");",
+    "      const content = (interaction.options.getString(\"message\") ?? \"\").replace(/\\\\n/g, \"\\n\");\n      const sayImages = [\"image\", \"image2\", \"image3\"].map((n) => interaction.options.getAttachment?.(n)).filter(Boolean);\n      if (!content.trim() && !sayImages.length) return interaction.reply({ content: \"Écris un message ou ajoute une image.\", ephemeral: true });\n      const badImage = sayImages.find((a) => !/^image\\//.test(a.contentType || \"\") && !/\\.(png|jpe?g|gif|webp)$/i.test(a.name || \"\"));\n      if (badImage) return interaction.reply({ content: `« ${badImage.name} » n'est pas une image (png, jpg, gif ou webp).`, ephemeral: true });",
+    "/say → images (lecture)",
+  ],
+  // /say : jusqu'à 3 images, message facultatif
+  [
+    "      const sent = await channel.send({ content, allowedMentions: canPing ? { parse: [\"users\", \"roles\", \"everyone\"] } : { parse: [\"users\"] } }).catch(() => null);\n      if (!sent) return interaction.reply({ content: `Je ne peux pas écrire dans ${channel}.`, ephemeral: true });\n      await interaction.reply({ content: `✅ Message envoyé dans ${channel}.`, ephemeral: true });",
+    "      if (sayImages.length) await interaction.deferReply({ ephemeral: true });\n      const sayAnswer = (o) => interaction.deferred ? interaction.editReply(o) : interaction.reply(o);\n      const sent = await channel.send({ content: content || void 0, files: sayImages.map((a) => ({ attachment: a.attachment ?? a.url, name: a.name })), allowedMentions: canPing ? { parse: [\"users\", \"roles\", \"everyone\"] } : { parse: [\"users\"] } }).catch(() => null);\n      if (!sent) return sayAnswer({ content: `Je ne peux pas écrire dans ${channel}${sayImages.length ? \" (ou envoyer des fichiers : permission « Joindre des fichiers »)\" : \"\"}.`, ephemeral: true });\n      await sayAnswer({ content: `✅ Message envoyé dans ${channel}${sayImages.length ? ` avec ${sayImages.length} image${sayImages.length > 1 ? \"s\" : \"\"}` : \"\"}.`, ephemeral: true });",
+    "/say → images (envoi)",
+  ],
+  // /say : jusqu'à 3 images, message facultatif
+  [
+    "\\`\\`\\`${content.slice(0, 1e3).replace(/`/g, \"'\")}\\`\\`\\``",
+    "\\`\\`\\`${(content || \"(sans texte)\").slice(0, 1e3).replace(/`/g, \"'\")}\\`\\`\\`${sayImages.length ? `\\n🖼️ ${sayImages.length} image(s)` : \"\"}`",
+    "/say → images (log)",
+  ],
 ];
 
 function replaceOnce(search, replacement, label) {

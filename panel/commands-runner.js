@@ -101,9 +101,16 @@ async function resolveOptions(guild, client, optionDefs, raw) {
         }
         break;
       }
-      case T.ATTACHMENT:
-        if (o.required) throw new CommandError(`« ${o.name} » demande un fichier : utilise cette commande sur Discord`);
+      case T.ATTACHMENT: {
+        // Fichier envoyé par le site : { name, data: "data:image/png;base64,…" }
+        const m = typeof v?.data === "string" && v.data.match(/^data:([\w/+.-]+);base64,(.+)$/s);
+        if (!m) throw new CommandError(`« ${o.name} » : fichier invalide`);
+        const buf = Buffer.from(m[2], "base64");
+        if (buf.length > 8 * 1024 * 1024) throw new CommandError(`« ${o.name} » : fichier trop gros (8 Mo maximum)`);
+        const name = String(v.name || "fichier").replace(/[^\w.\- ]+/g, "_").slice(0, 80) || "fichier";
+        values[o.name] = { type: o.type, value: name, attachment: { name, contentType: m[1], size: buf.length, attachment: buf, url: null } };
         break;
+      }
       default:
         break;
     }
@@ -294,7 +301,7 @@ function createRunner({ client, commands, ui, PermissionFlagsBits }) {
           const v = get(n, r, [T.MENTIONABLE, T.USER, T.ROLE]);
           return v ? v.member || v.user || v.role : null;
         },
-        getAttachment: () => null,
+        getAttachment: (n, r = false) => get(n, r, [T.ATTACHMENT])?.attachment ?? null,
         getFocused: () => "",
       },
       async reply(payload) {

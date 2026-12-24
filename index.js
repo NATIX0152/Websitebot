@@ -81416,10 +81416,10 @@ var require_commands = __commonJS({
         (o) => o.setName("utilisateur").setDescription("Pseudo ou ID de la personne bannie").setRequired(true).setAutocomplete(true)
       ).addStringOption((o) => o.setName("raison").setDescription("Raison")).addBooleanOption((o) => o.setName("envoyer_lien").setDescription("Lui envoyer un lien pour revenir en MP (défaut : oui)")),
       new SlashCommandBuilder().setName("say").setDescription("Faire parler le bot").setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages).setDMPermission(false).addStringOption(
-        (o) => o.setName("message").setDescription("Ce que le bot doit dire (\\n pour un retour à la ligne)").setRequired(true).setMaxLength(2e3)
+        (o) => o.setName("message").setDescription("Ce que le bot doit dire (\\n pour un retour à la ligne)").setMaxLength(2e3)
       ).addChannelOption(
         (o) => o.setName("salon").setDescription("Salon (défaut : celui-ci)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildVoice)
-      ),
+      ).addAttachmentOption((o) => o.setName("image").setDescription("Image à envoyer avec le message")).addAttachmentOption((o) => o.setName("image2").setDescription("Deuxième image")).addAttachmentOption((o) => o.setName("image3").setDescription("Troisième image")),
       new SlashCommandBuilder().setName("clear").setDescription("Supprimer des messages dans ce salon").setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages).setDMPermission(false).addIntegerOption(
         (o) => o.setName("nombre").setDescription("Combien de messages (1 à 1000)").setRequired(true).setMinValue(1).setMaxValue(1e3)
       ).addUserOption((o) => o.setName("membre").setDescription("Seulement les messages de ce membre")).addStringOption(
@@ -81539,7 +81539,11 @@ Raison : ${reason ?? "aucune"}`
     }
     async function handleSay(interaction) {
       const channel = interaction.options.getChannel("salon") ?? interaction.channel;
-      const content = interaction.options.getString("message", true).replace(/\\n/g, "\n");
+      const content = (interaction.options.getString("message") ?? "").replace(/\\n/g, "\n");
+      const sayImages = ["image", "image2", "image3"].map((n) => interaction.options.getAttachment?.(n)).filter(Boolean);
+      if (!content.trim() && !sayImages.length) return interaction.reply({ content: "Écris un message ou ajoute une image.", ephemeral: true });
+      const badImage = sayImages.find((a) => !/^image\//.test(a.contentType || "") && !/\.(png|jpe?g|gif|webp)$/i.test(a.name || ""));
+      if (badImage) return interaction.reply({ content: `« ${badImage.name} » n'est pas une image (png, jpg, gif ou webp).`, ephemeral: true });
       const member = interaction.member;
       if (store.get(interaction.guildId).antilink && !member.permissions.has(PermissionFlagsBits.ManageMessages) && !store.isTrusted(interaction.guild, interaction.user.id) && antilink2.hasLink({ content, embeds: [] })) {
         return interaction.reply({ content: "Les liens ne sont pas autorisés (anti-link activé).", ephemeral: true });
@@ -81548,14 +81552,16 @@ Raison : ${reason ?? "aucune"}`
         return interaction.reply({ content: `Tu ne peux pas écrire dans ${channel}.`, ephemeral: true });
       }
       const canPing = member.permissions.has(PermissionFlagsBits.MentionEveryone);
-      const sent = await channel.send({ content, allowedMentions: canPing ? { parse: ["users", "roles", "everyone"] } : { parse: ["users"] } }).catch(() => null);
-      if (!sent) return interaction.reply({ content: `Je ne peux pas écrire dans ${channel}.`, ephemeral: true });
-      await interaction.reply({ content: `✅ Message envoyé dans ${channel}.`, ephemeral: true });
+      if (sayImages.length) await interaction.deferReply({ ephemeral: true });
+      const sayAnswer = (o) => interaction.deferred ? interaction.editReply(o) : interaction.reply(o);
+      const sent = await channel.send({ content: content || void 0, files: sayImages.map((a) => ({ attachment: a.attachment ?? a.url, name: a.name })), allowedMentions: canPing ? { parse: ["users", "roles", "everyone"] } : { parse: ["users"] } }).catch(() => null);
+      if (!sent) return sayAnswer({ content: `Je ne peux pas écrire dans ${channel}${sayImages.length ? " (ou envoyer des fichiers : permission « Joindre des fichiers »)" : ""}.`, ephemeral: true });
+      await sayAnswer({ content: `✅ Message envoyé dans ${channel}${sayImages.length ? ` avec ${sayImages.length} image${sayImages.length > 1 ? "s" : ""}` : ""}.`, ephemeral: true });
       log2(interaction.guild, {
         category: "chat",
         title: "/say",
         description: `${interaction.user} dans ${channel} ([voir](${sent.url}))
-\`\`\`${content.slice(0, 1e3).replace(/`/g, "'")}\`\`\``
+\`\`\`${(content || "(sans texte)").slice(0, 1e3).replace(/`/g, "'")}\`\`\`${sayImages.length ? `\n🖼️ ${sayImages.length} image(s)` : ""}`
       });
     }
     var FOURTEEN_DAYS = 14 * 24 * 36e5 - 6e4;

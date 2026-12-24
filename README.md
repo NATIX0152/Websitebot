@@ -243,6 +243,11 @@ Un **tableau de la semaine** (lundi → dimanche) est posté en image dans un sa
 - Les absences terminées depuis plus de 60 jours sont effacées. Tout est dans `data/absences.json`, donc sauvegardé.
 - Sur le site : onglet ℹ️ Infos → carte **🗓️ Absences du staff**, pour le réglage, l'ajout et le retrait d'absences, avec l'aperçu du tableau.
 
+## /say avec des images
+
+`/say` peut envoyer **jusqu'à 3 images** (options `image`, `image2`, `image3`), avec ou sans texte : le message est devenu facultatif. Seuls les fichiers png, jpg, gif ou webp sont acceptés. Le bot a besoin de la permission « Joindre des fichiers » dans le salon.
+Sur le site (onglet ⌨️ Commandes), les options d'image sont des boutons pour choisir un fichier (8 Mo maximum chacun). Plus largement, toutes les commandes qui prennent un fichier peuvent maintenant être lancées depuis le site.
+
 ## Bienvenue vocale (/bienvenuevocal)
 
 Quand quelqu'un **rejoint un salon vocal**, le bot le rejoint, joue le message de bienvenue enregistré (`assets/bienvenue-vocal.ogg`, le son d'origine sans modification), puis repart.

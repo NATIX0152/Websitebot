@@ -560,7 +560,7 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
       if (err instanceof CommandError) throw bad(err.message);
       throw err;
     }
-  });
+  }, { maxBody: 30 * 1024 * 1024 }); // images jointes (3 × 8 Mo en base64)
 
   route("GET", "/api/logs", ({ query }) => {
     const since = Number(query.get("since")) || 0;

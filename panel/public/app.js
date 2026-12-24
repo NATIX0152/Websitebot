@@ -1330,8 +1330,23 @@ function optionField(g, o, inputs) {
       inputs.set(o.name, () => sel.value || null);
       return field(label, sel, help);
     }
-    case OPT.ATTACHMENT:
-      return field(label, h("div", { class: "help mb0" }, "📎 Les fichiers ne peuvent pas être envoyés depuis le site : utilise cette option sur Discord."));
+    case OPT.ATTACHMENT: {
+      let file = null;
+      const info = h("div", { class: "muted small" });
+      const input = h("input", { type: "file", accept: /image/i.test(`${o.name} ${o.description}`) ? "image/*" : undefined });
+      input.addEventListener("change", () => {
+        const f = input.files?.[0];
+        file = null;
+        info.textContent = "";
+        if (!f) return;
+        if (f.size > 8 * 1024 * 1024) { input.value = ""; return toast("Fichier trop gros (8 Mo maximum)", false); }
+        const reader = new FileReader();
+        reader.onload = () => { file = { name: f.name, data: reader.result }; info.textContent = `📎 ${f.name} (${Math.round(f.size / 1024)} Ko)`; };
+        reader.readAsDataURL(f);
+      });
+      inputs.set(o.name, () => file);
+      return field(label, h("div", {}, input, info), help);
+    }
     default:
       return null;
   }
