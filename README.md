@@ -243,6 +243,15 @@ Un **tableau de la semaine** (lundi → dimanche) est posté en image dans un sa
 - Les absences terminées depuis plus de 60 jours sont effacées. Tout est dans `data/absences.json`, donc sauvegardé.
 - Sur le site : onglet ℹ️ Infos → carte **🗓️ Absences du staff**, pour le réglage, l'ajout et le retrait d'absences, avec l'aperçu du tableau.
 
+## Réactions automatiques sur les images (/autoreact)
+
+Dans les salons choisis, **chaque message qui contient une image** (fichier, GIF, ou lien vers une image) reçoit directement un ou plusieurs emojis.
+- **`/autoreact ajouter salon:#medias emojis:🔥 ❤️ 😂`** : jusqu'à 10 emojis, normaux ou du serveur (animés compris). Refaire la commande remplace les emojis de ce salon.
+- **`/autoreact retirer salon:#medias`** et **`/autoreact liste`**.
+- Réservé à ceux qui peuvent gérer les messages. Le bot a besoin de la permission « Ajouter des réactions ».
+- Les messages des bots sont ignorés. Les données sont dans `data/autoreact.json`, donc sauvegardées.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **🖼️ Réactions sur les images**. Les emojis du serveur s'ajoutent en un clic.
+
 ## /say avec des images
 
 `/say` peut envoyer **jusqu'à 3 images** (options `image`, `image2`, `image3`), avec ou sans texte : le message est devenu facultatif. Seuls les fichiers png, jpg, gif ou webp sont acceptés. Le bot a besoin de la permission « Joindre des fichiers » dans le salon.

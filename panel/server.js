@@ -1071,6 +1071,32 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return absPayload(g, ext);
   }, { describe: ({ body }) => ({ ajouter: "Absence ajoutée", retirer: "Absence retirée", rafraichir: "Tableau des absences mis à jour" })[body.action] || "Absences du staff configurées" });
 
+  /* ---------- Réactions automatiques sur les images ---------- */
+  const arExt = () => (extensions || []).find((e) => e.autoreact)?.autoreact;
+  const arPayload = (g, ext) => ({
+    available: true,
+    ...ext.status(g),
+    serverEmojis: [...g.emojis.cache.values()].slice(0, 200).map((e) => ({ raw: `<${e.animated ? "a" : ""}:${e.name}:${e.id}>`, name: e.name, image: e.imageURL({ size: 64 }) })),
+  });
+  route("GET", "/api/guilds/:id/autoreact", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = arExt();
+    return ext ? arPayload(g, ext) : { available: false };
+  });
+  route("POST", "/api/guilds/:id/autoreact", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = arExt();
+    if (!ext) throw new HttpError(503, "Extension réactions automatiques absente du bot");
+    try {
+      if (body.action === "retirer") ext.remove(g, snowflake(body.channelId));
+      else ext.set(g, snowflake(body.channelId), String(body.emojis || ""));
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+    return arPayload(g, ext);
+  }, { describe: ({ body }) => (body.action === "retirer" ? "Réactions automatiques retirées" : "Réactions automatiques réglées") });
+
   /* ---------- Bienvenue vocale ---------- */
   const bvExt = () => (extensions || []).find((e) => e.bienvenueVocal)?.bienvenueVocal;
   const bvPayload = (g, ext) => ({

@@ -683,3 +683,11 @@ details > summary:hover { color: var(--text); }
 .vw-inline { display: flex; gap: 8px; align-items: center; }
 .vw-inline input, .vw-inline select { flex: 1 1 auto; min-width: 0; }
 .vw-inline .btn { flex: none; }
+.ar-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; align-items: center; }
+.ar-emoji { width: 22px; height: 22px; object-fit: contain; }
+.ar-emoji-txt { font-size: 20px; line-height: 1; }
+.ar-palette { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; max-height: 180px; overflow: auto; }
+.ar-pick { background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 4px; cursor: pointer; }
+.ar-pick:hover { border-color: var(--border, #333); background: rgba(255,255,255,.05); }
+.ar-pick img { width: 28px; height: 28px; object-fit: contain; display: block; }
+.card-head .pill { white-space: nowrap; flex: none; }
