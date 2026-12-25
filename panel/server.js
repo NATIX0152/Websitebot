@@ -1071,6 +1071,66 @@ module.exports = function startPanel({ client, discord, store, logger, registerC
     return absPayload(g, ext);
   }, { describe: ({ body }) => ({ ajouter: "Absence ajoutée", retirer: "Absence retirée", rafraichir: "Tableau des absences mis à jour" })[body.action] || "Absences du staff configurées" });
 
+  /* ---------- Suggestions ---------- */
+  const suggExt = () => (extensions || []).find((e) => e.suggestions)?.suggestions;
+  const suggPayload = async (g, ext) => {
+    const st = ext.status(g);
+    const ids = [...new Set(st.suggestions.map((x) => x.authorId))];
+    const users = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await userInfo(id)])));
+    return { available: true, ...st, suggestions: st.suggestions.map((x) => ({ ...x, author: users[x.authorId], url: `https://discord.com/channels/${g.id}/${x.channelId}/${x.messageId}` })) };
+  };
+  route("GET", "/api/guilds/:id/suggestions", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = suggExt();
+    return ext ? suggPayload(g, ext) : { available: false };
+  });
+  route("POST", "/api/guilds/:id/suggestions", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = suggExt();
+    if (!ext) throw new HttpError(503, "Extension suggestions absente du bot");
+    try {
+      if (body.action === "accepter" || body.action === "refuser") await ext.decide(g, snowflake(body.messageId), body.action === "accepter" ? "accepted" : "refused", { reason: body.reason, by: g.ownerId });
+      else ext.configure(g, { channelId: body.channelId ?? undefined, roleId: body.roleId ?? undefined, auto: body.auto ?? undefined });
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+    return suggPayload(g, ext);
+  }, { describe: ({ body }) => ({ accepter: "Suggestion acceptée", refuser: "Suggestion refusée" })[body.action] || "Suggestions réglées" });
+
+  /* ---------- Annonces programmées ---------- */
+  const annExt = () => (extensions || []).find((e) => e.annonces)?.annonces;
+  route("GET", "/api/guilds/:id/annonces", async ({ params }) => {
+    const g = getGuild(params.id);
+    const ext = annExt();
+    return ext ? { available: true, ...ext.status(g) } : { available: false };
+  });
+  route("POST", "/api/guilds/:id/annonces", async ({ params, body }) => {
+    const g = getGuild(params.id);
+    const ext = annExt();
+    if (!ext) throw new HttpError(503, "Extension annonces absente du bot");
+    try {
+      if (body.action === "supprimer") ext.remove(g, String(body.id || ""));
+      else if (body.action === "envoyer") await ext.send(g, String(body.id || ""));
+      else
+        ext.schedule(g, {
+          channelId: snowflake(body.channelId),
+          content: String(body.content || ""),
+          when: String(body.when || ""),
+          repeat: String(body.repeat || "none"),
+          title: body.title ? String(body.title) : null,
+          color: body.color ? String(body.color) : null,
+          image: body.image ? String(body.image) : null,
+          mention: body.mention ? String(body.mention) : null,
+          by: g.ownerId,
+        });
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw bad(err.message);
+    }
+    return { available: true, ...ext.status(g) };
+  }, { describe: ({ body }) => ({ supprimer: "Annonce supprimée", envoyer: "Annonce envoyée" })[body.action] || "Annonce programmée" });
+
   /* ---------- Réactions automatiques sur les images ---------- */
   const arExt = () => (extensions || []).find((e) => e.autoreact)?.autoreact;
   const arPayload = (g, ext) => ({

@@ -1752,6 +1752,100 @@ function pollCard(g) {
   return card;
 }
 
+/** Carte « Suggestions » : salon, staff, mode auto, et décisions depuis le site. */
+function suggestionsCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const STATUS = { pending: ["⏳ En attente", "brand"], accepted: ["✅ Acceptée", "ok"], refused: ["❌ Refusée", "off"] };
+  const send = async (btn, body, msg) => {
+    const r = await act(btn, () => api(`/api/guilds/${g.id}/suggestions`, body), msg).catch(() => null);
+    if (r) render(r);
+  };
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const channel = channelSelect(g.channels, d.channelId, "— Salon des suggestions —");
+    const role = h("select", {}, h("option", { value: "" }, "Ceux qui peuvent gérer les messages"), g.roles.filter((r) => !r.managed).map((r) => h("option", { value: r.id, selected: r.id === d.roleId }, `@${r.name}`)));
+    const auto = h("input", { type: "checkbox", checked: d.auto });
+    const saveBtn = h("button", { class: "btn primary" }, "💾 Enregistrer");
+    saveBtn.addEventListener("click", () => send(saveBtn, { channelId: channel.value || null, roleId: role.value, auto: auto.checked }, "Suggestions réglées"));
+    const pending = d.suggestions.filter((x) => x.status === "pending");
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "💡 Suggestions"),
+        h("span", { class: `pill ${d.channelId ? "ok" : ""}` }, d.channelId ? `${pending.length} en attente` : "Pas encore réglé")),
+      h("p", { class: "muted" }, "Les membres proposent des idées avec /suggestion proposer (ou en écrivant directement dans le salon en mode auto). Tout le monde vote 👍 / 👎, le staff accepte ou refuse avec les boutons, et l'auteur est prévenu en MP."),
+      h("div", { class: "grid two" }, field("Salon", channel), field("Staff qui accepte ou refuse", role)),
+      h("div", { class: "row-item" }, h("div", { class: "grow" }, h("div", { class: "bold" }, "Mode auto"), h("div", { class: "muted small" }, "Tout message écrit dans le salon devient une suggestion")), sw(auto)),
+      h("div", { class: "mt8" }, saveBtn),
+      d.suggestions.length ? h("h3", { class: "mt14" }, `Dernières suggestions (${d.total} au total)`) : null,
+      d.suggestions.length ? h("div", { class: "rows" }, d.suggestions.slice(0, 20).map((x) => h("div", { class: "row-item sugg-row" },
+        avatar(x.author?.avatar, "avatar sm"),
+        h("div", { class: "grow" },
+          h("div", { class: "bold" }, `n°${x.number} · ${x.author?.name ?? x.authorId}`),
+          h("div", { class: "sugg-text" }, x.text),
+          h("div", { class: "muted small" }, `👍 ${x.up} · 👎 ${x.down}${x.reason ? ` · Réponse : ${x.reason}` : ""}`)),
+        h("div", { class: "sugg-actions" },
+          h("span", { class: `pill ${STATUS[x.status][1]}` }, STATUS[x.status][0]),
+          x.status === "pending" ? h("button", { class: "btn small", onclick: (e) => { const r = prompt("Réponse (facultatif) :", ""); if (r !== null) send(e.currentTarget, { action: "accepter", messageId: x.messageId, reason: r }, "Suggestion acceptée"); } }, "✅ Accepter") : null,
+          x.status === "pending" ? h("button", { class: "btn small ghost", onclick: (e) => { const r = prompt("Raison du refus (facultatif) :", ""); if (r !== null) send(e.currentTarget, { action: "refuser", messageId: x.messageId, reason: r }, "Suggestion refusée"); } }, "❌ Refuser") : null,
+          h("a", { class: "btn small ghost", href: x.url, target: "_blank", rel: "noopener" }, "Voir"))))) : null,
+    ].filter(Boolean));
+  };
+  api(`/api/guilds/${g.id}/suggestions`).then(render).catch(() => card.remove());
+  return card;
+}
+
+/** Carte « Annonces programmées » : écrire une annonce, choisir la date et la répétition. */
+function annoncesCard(g) {
+  const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
+  const send = async (btn, body, msg) => {
+    const r = await act(btn, () => api(`/api/guilds/${g.id}/annonces`, body), msg).catch(() => null);
+    if (r) render(r);
+    return r;
+  };
+  const pad = (n) => String(n).padStart(2, "0");
+  const render = (d) => {
+    if (!d.available) return card.remove();
+    const channel = channelSelect(g.channels, "", "— Choisir un salon —");
+    const content = h("textarea", { rows: 4, maxlength: 2000, placeholder: "Texte de l'annonce…" });
+    const soon = new Date(Date.now() + 36e5);
+    const when = h("input", { type: "datetime-local", value: `${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())}T${pad(soon.getHours())}:00` });
+    const repeat = h("select", {}, [["none", "Une seule fois"], ["hourly", "Chaque heure"], ["daily", "Chaque jour"], ["weekly", "Chaque semaine"]].map(([v, l]) => h("option", { value: v }, l)));
+    const title = h("input", { maxlength: 256, placeholder: "(facultatif) l'annonce sera dans un encadré" });
+    const color = h("input", { type: "color", value: "#5865f2" });
+    const useColor = h("input", { type: "checkbox" });
+    const image = h("input", { placeholder: "(facultatif) https://…image.png" });
+    const mention = h("select", {}, h("option", { value: "" }, "Aucune"), h("option", { value: "everyone" }, "@everyone"), h("option", { value: "here" }, "@here"), g.roles.filter((r) => !r.managed).map((r) => h("option", { value: r.id }, `@${r.name}`)));
+    const go = h("button", { class: "btn primary" }, "🗓️ Programmer");
+    go.addEventListener("click", async () => {
+      if (!channel.value) return toast("Choisis un salon", false);
+      if (!content.value.trim()) return toast("Écris le texte de l'annonce", false);
+      if (!when.value) return toast("Choisis la date et l'heure", false);
+      const r = await send(go, { channelId: channel.value, content: content.value, when: when.value, repeat: repeat.value, title: title.value.trim(), color: useColor.checked || title.value.trim() ? color.value : "", image: image.value.trim(), mention: mention.value }, "Annonce programmée");
+      if (r) content.value = "";
+    });
+    card.replaceChildren(...[
+      h("div", { class: "card-head" }, h("h2", {}, "🗓️ Annonces programmées"), h("span", { class: `pill ${d.annonces.length ? "ok" : ""}` }, `${d.annonces.length} prévue${d.annonces.length > 1 ? "s" : ""}`)),
+      h("p", { class: "muted" }, "Le bot envoie l'annonce à l'heure choisie (heure de Paris), une fois ou en boucle. Sur Discord : /annonce programmer."),
+      h("div", { class: "grid two" }, field("Salon", channel), field("Date et heure (Paris)", when)),
+      field("Message", content, "Un titre, une couleur ou une image mettent l'annonce dans un encadré."),
+      h("div", { class: "grid two" }, field("Répéter", repeat), field("Mentionner", mention)),
+      h("div", { class: "grid two" }, field("Titre", title), field("Image", image)),
+      field("Couleur de l'encadré", h("div", { class: "vw-inline" }, color, h("label", { class: "muted small" }, useColor, " utiliser cette couleur"))),
+      h("div", { class: "mt8" }, go),
+      d.annonces.length ? h("h3", { class: "mt14" }, "Prévues") : null,
+      d.annonces.length ? h("div", { class: "rows" }, d.annonces.map((a) => h("div", { class: "row-item sugg-row" },
+        h("div", { class: "grow" },
+          h("div", { class: "bold" }, `${a.nextText} · #${a.channelName ?? "?"}`),
+          h("div", { class: "muted small" }, `${a.repeatText}${a.sent ? ` · envoyée ${a.sent} fois` : ""}${a.mention ? " · avec mention" : ""}${a.lastError ? ` · ⚠️ ${a.lastError}` : ""}`),
+          h("div", { class: "sugg-text" }, a.title ? `${a.title} — ${a.content}` : a.content)),
+        h("div", { class: "sugg-actions" },
+          h("button", { class: "btn small", onclick: (e) => confirm("Envoyer cette annonce tout de suite ?") && send(e.currentTarget, { action: "envoyer", id: a.id }, "Annonce envoyée") }, "📤 Envoyer"),
+          h("button", { class: "btn small ghost", onclick: (e) => confirm("Supprimer cette annonce ?") && send(e.currentTarget, { action: "supprimer", id: a.id }, "Annonce supprimée") }, "Supprimer"))))) : null,
+    ].filter(Boolean));
+  };
+  api(`/api/guilds/${g.id}/annonces`).then(render).catch(() => card.remove());
+  return card;
+}
+
 /** Carte « Réactions sur les images » : salons où le bot met des emojis sous chaque image. */
 function autoreactCard(g) {
   const card = h("div", { class: "card" }, h("div", { class: "skeleton small-skel" }));
@@ -2658,7 +2752,7 @@ function tabCommunity(g) {
           : h("p", { class: "muted m0" }, "Personne pour l'instant."));
     };
     api(`/api/guilds/${g.id}/soutien`).then(renderSoutien).catch(() => soutienCard.remove());
-    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, pollCard(g)), h("div", { class: "mt14" }, countCard(g)), h("div", { class: "mt14" }, voiceWelcomeCard(g)), h("div", { class: "mt14" }, autoreactCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, iaCard()), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
+    root.replaceChildren(giveaways, h("div", { class: "mt14" }, dropsCard), h("div", { class: "mt14" }, bingoCard(g)), h("div", { class: "mt14" }, quizCard(g)), h("div", { class: "mt14" }, pollCard(g)), h("div", { class: "mt14" }, suggestionsCard(g)), h("div", { class: "mt14" }, annoncesCard(g)), h("div", { class: "mt14" }, countCard(g)), h("div", { class: "mt14" }, voiceWelcomeCard(g)), h("div", { class: "mt14" }, autoreactCard(g)), h("div", { class: "mt14" }, legitCard(g)), h("div", { class: "mt14" }, fameCard(g)), h("div", { class: "mt14" }, iaCard()), h("div", { class: "mt14" }, imageCard(g)), h("div", { class: "mt14" }, tickets), h("div", { class: "mt14" }, avisCard), h("div", { class: "mt14" }, soutienCard));
   };
   load();
   return root;

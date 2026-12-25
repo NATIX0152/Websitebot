@@ -243,6 +243,25 @@ Un **tableau de la semaine** (lundi → dimanche) est posté en image dans un sa
 - Les absences terminées depuis plus de 60 jours sont effacées. Tout est dans `data/absences.json`, donc sauvegardé.
 - Sur le site : onglet ℹ️ Infos → carte **🗓️ Absences du staff**, pour le réglage, l'ajout et le retrait d'absences, avec l'aperçu du tableau.
 
+## Suggestions (/suggestion)
+
+- **`/suggestion config salon:#suggestions [role:@Staff] [auto]`** (admin) choisit le salon. Avec **auto** (activé par défaut), tout message écrit dans le salon devient une suggestion.
+- **`/suggestion proposer idee:…`** poste la suggestion avec un fil de discussion en dessous.
+- Tout le monde vote **👍 / 👎** avec les boutons (un vote par membre, recliquer le retire).
+- Le staff clique **✅ Accepter** ou **❌ Refuser** et peut écrire une réponse. Le staff, c'est le rôle choisi, sinon ceux qui peuvent gérer les messages. L'auteur est prévenu en MP.
+- `/suggestion desactiver` arrête les suggestions. Données : `data/suggestions.json`.
+- Sur le site : carte **💡 Suggestions** (réglages, liste, accepter ou refuser).
+
+## Annonces programmées (/annonce)
+
+- **`/annonce programmer salon message quand [repeter] [titre] [couleur] [image] [mention|role]`**, à l'heure de Paris.
+  - `quand` accepte : `25/12 18:00`, `25/12/2026 18h30`, `18:00`, `demain 9h`, `lundi 20h`, `dans 2h`, `dans 30m`.
+  - `repeter` : une seule fois, chaque heure, chaque jour ou chaque semaine. L'heure reste la même aux changements d'heure.
+  - Avec un titre, une couleur ou une image, l'annonce est dans un encadré. Une mention demande la permission « Mentionner @everyone ».
+- **`/annonce liste`**, **`/annonce supprimer id`**, **`/annonce envoyer id`** (envoie tout de suite).
+- Si le bot était éteint au moment prévu, une annonce unique qui a plus de 12 h de retard n'est pas envoyée. Une annonce répétée reprend au prochain créneau. Données : `data/annonces.json`, donc sauvegardées.
+- Sur le site : carte **🗓️ Annonces programmées**, avec un calendrier pour la date, la liste des annonces prévues, « Envoyer » et « Supprimer ».
+
 ## Réactions automatiques sur les images (/autoreact)
 
 Dans les salons choisis, **chaque message qui contient une image** (fichier, GIF, ou lien vers une image) reçoit directement un ou plusieurs emojis.

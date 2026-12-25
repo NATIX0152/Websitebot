@@ -691,3 +691,8 @@ details > summary:hover { color: var(--text); }
 .ar-pick:hover { border-color: var(--border, #333); background: rgba(255,255,255,.05); }
 .ar-pick img { width: 28px; height: 28px; object-fit: contain; display: block; }
 .card-head .pill { white-space: nowrap; flex: none; }
+.sugg-text { white-space: pre-wrap; word-break: break-word; margin: 2px 0; }
+.sugg-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+@media (max-width: 640px) { .sugg-row { flex-wrap: wrap; } .sugg-actions { width: 100%; justify-content: flex-start; } }
+.sugg-row > .grow { min-width: 0; }
+.vw-inline input[type=color] { flex: 0 0 64px; height: 40px; padding: 2px; }
