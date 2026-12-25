@@ -287,15 +287,16 @@ Dans un salon, les membres comptent **1, 2, 3…** sans fin.
 - Le bot a besoin de **Gérer les messages** dans le salon. L'anti-spam ignore ce salon.
 - Sur le site : onglet 🎉 Giveaways & tickets → carte **🔢 Compteur infini** : dernier nombre, prochain, record, salon, marche/arrêt, « deux fois de suite », changer le nombre, « 🔄 Remettre à 0 », et classement avec le nombre d'erreurs.
 
-## Sommes-nous legit ? (/arewelegit)
+## Are we legit? (/arewelegit)
 
-- **`/arewelegit [salon] [texte]`** (permission Gérer le serveur) poste « Sommes-nous legit ? ». Le message a ta **bannière** en grand, ta **photo** dans le petit carré, et deux boutons **✅ Legit** et **❌ Pas legit** avec leur compteur et le pourcentage.
-- Un vote par membre : on peut changer d'avis, et recliquer sur le même bouton retire le vote.
-- **Un vote ❌ ouvre un ticket** avec la personne, l'**owner** du serveur et le rôle staff des tickets. Le motif est **« On scam ? Pas de preuve = ban »**, et le ticket demande d'envoyer des preuves.
-  - Le ticket n'est ouvert qu'une fois par personne et par message. Si elle revote ❌, le bot lui redonne le lien.
-  - Pour ajouter d'autres personnes à ces tickets, mets leurs ID dans la variable `LEGIT_OWNERS` sur Render, séparés par des virgules.
+- **`/arewelegit [salon] [texte]`** (permission Gérer le serveur) poste la carte « **Are we legit?** » : ta **bannière** en grand, un trait, puis le titre avec « ✅ = Yes » et « ❌ = No (ban without proof) », et ta **photo** à droite. Le bot met les réactions **✅** et **❌** en dessous.
+- **✅** : simple vote. Le nombre de ✅ s'affiche directement sous le message.
+- **❌** : la réaction est **retirée tout de suite** et un **ticket** s'ouvre avec la personne et le staff. Le staff, c'est le rôle staff des tickets (`/ticket config staff:@Staff`), qui est mentionné dans le ticket, plus le propriétaire et `LEGIT_OWNERS`. Motif : « On scam ? Pas de preuve = ban ». Un seul ticket par personne et par message.
+- Le bot a besoin des permissions « Ajouter des réactions » et **« Gérer les messages »** (pour retirer les ❌).
+- L'option `texte` remplace les deux lignes sous le titre (`\n` pour un retour à la ligne).
+- Les anciens messages à boutons continuent de marcher.
 - Pour changer les images, remplace `extensions/images/legit-banniere.jpg` et `extensions/images/legit-photo.jpg`.
-- Sur le site : onglet 🎉 Giveaways & tickets → carte **✅ Sommes-nous legit ?**, pour poster le message et voir les votes de chaque message.
+- Sur le site : onglet 🎉 Giveaways & tickets → carte **✅ Are we legit?**, pour poster le message et voir les ✅ et les tickets ❌ de chaque message.
 
 ## Le bot répond quand on lui parle
 

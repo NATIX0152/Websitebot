@@ -1650,7 +1650,7 @@ function legitCard(g) {
   const render = (d) => {
     if (!d.available) return card.remove();
     const channel = channelSelect(g.channels, null, "— Choisir un salon —");
-    const text = h("textarea", { rows: 2, maxlength: 1000, placeholder: "Tu as déjà acheté chez nous ou fait un échange avec nous ? Dis-nous si on est legit ! (texte par défaut)" });
+    const text = h("textarea", { rows: 2, maxlength: 1000, placeholder: "✅ = Yes\n❌ = No (ban without proof)   (texte par défaut)" });
     const go = h("button", { class: "btn primary" }, "📣 Poster le message");
     go.addEventListener("click", async () => {
       if (!channel.value) return toast("Choisis un salon", false);
@@ -1658,8 +1658,8 @@ function legitCard(g) {
       if (r) render(r);
     });
     card.replaceChildren(...[
-      h("div", { class: "card-head" }, h("h2", {}, "✅ Sommes-nous legit ?")),
-      h("p", { class: "muted" }, "Poste le message avec ta bannière, ta photo et les boutons ✅ Legit / ❌ Pas legit. Un vote par membre. Sur Discord : /arewelegit."),
+      h("div", { class: "card-head" }, h("h2", {}, "✅ Are we legit?")),
+      h("p", { class: "muted" }, "Poste « Are we legit? » avec ta bannière, ta photo et les réactions ✅ / ❌. Une réaction ❌ est retirée tout de suite et ouvre un ticket avec la personne et le staff (« On scam ? Pas de preuve = ban »). Sur Discord : /arewelegit."),
       h("div", { class: "grid two" }, field("Salon", channel), field("Texte", text)),
       h("div", { class: "mt8" }, go),
       d.polls.length ? h("div", {}, h("h3", { class: "mt14" }, `Messages postés (${d.polls.length})`),
@@ -1669,7 +1669,7 @@ function legitCard(g) {
           return h("div", { class: "row-item" },
             h("div", { class: "num" }, total ? `${pct}%` : "—"),
             h("div", { class: "grow" }, h("div", { class: "bold" }, `#${x.channel ?? x.channelId}`),
-              h("div", { class: "muted small" }, `✅ ${fr(x.yes)} legit · ❌ ${fr(x.no)} pas legit`)),
+              h("div", { class: "muted small" }, `✅ ${fr(x.yes)} legit · ❌ ${fr(x.no)} pas legit (tickets)`)),
             h("a", { class: "btn small ghost", href: x.url, target: "_blank", rel: "noopener" }, "Voir"));
         }))) : null,
     ].filter(Boolean));
